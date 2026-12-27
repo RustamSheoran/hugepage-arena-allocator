@@ -1,14 +1,14 @@
 # hugepage-arena-allocator — Architecture Blueprint
 
-> **Status:** Phase 0 (Research & Architectural Design)  
-> **Target:** Linux x86-64, C++17, single-threaded deterministic low-latency workloads  
+> **Status:** Phase 1 (`HugePageArena`) — Phase 0 Decisions Locked  
+> **Target:** Linux x86-64, C++20, single-threaded deterministic low-latency workloads  
 > **Host baseline (recorded 2026-12-28):** Linux `7.3.10-6-omarchy x86_64`, `g++ (GCC) 16.2.1`, supported huge page sizes `2048kB` (2 MiB) and `1048576kB` (1 GiB), `Hugepagesize: 2048 kB`, `HugePages_Total: 0`, `HugePages_Free: 0`.
 
 ---
 
 ## 1. Project Objective and Intended Use
 
-A custom C++17 memory allocation stack on Linux x86-64 for workloads where **predictable latency, low allocation overhead, zero steady-state syscalls, and reduced dTLB pressure** matter more than general-purpose flexibility—specifically patterns like a market-data or frame-processing loop:
+A custom C++20 memory allocation stack on Linux x86-64 for workloads where **predictable latency, low allocation overhead, zero steady-state syscalls, and reduced dTLB pressure** matter more than general-purpose flexibility—specifically patterns like a market-data or frame-processing loop:
 
 - **Short-lived scratch data** created during a processing cycle and discarded all at once (`MonotonicArena`).
 - **Fixed-size, longer-lived objects** allocated and recycled individually out of order (`FixedBlockPool`).
@@ -154,18 +154,30 @@ hugepage-arena-allocator/
 
 ---
 
-## 6. Design Decisions Log (Open — To Be Settled in Phase 0)
+## 6. Design Decisions Log
 
 | # | Decision | Status | Chosen Option | Rationale |
 |---|---|---|---|---|
-| 1 | Error reporting in `HugePageArena` (exceptions vs factory + error code/status) | Open | — | — |
-| 2 | Requested size rounding (reject unaligned vs round up explicitly) | Open | — | — |
-| 3 | Prefaulting mechanism (`MAP_POPULATE` vs manual page-stride touch vs full `memset`) | Open | — | — |
-| 4 | Zero-sized allocation contract in `MonotonicArena` (`nullptr` vs current ptr) | Open | — | — |
-| 5 | Debug vs Release validation & double-free policy in `FixedBlockPool` | Open | — | — |
-| 6 | Free-list representation (intrusive pointer `void*` vs intrusive index `uint32_t`) | Open | — | — |
-| 7 | Free-list initialization (eager full threading vs lazy high-water mark) | Open | — | — |
-| 8 | Sub-region slicing / alignment ownership when sharing one arena | Open | — | — |
+| 1 | Error reporting in `HugePageArena` | **Locked** | **B** — Factory + explicit error value/status | Works with `-fno-exceptions`; treats missing huge pages as an expected operational error; exposes exact `errno`. |
+| 2 | Requested size rounding | **Locked** | **A** — Reject unaligned sizes | Strict, predictable huge-page budgets; prevents silently doubling 2 MiB / 1 GiB page usage. |
+| 3 | Prefaulting mechanism | **Locked** | **C** — Explicit manual prefault policy (`None` / touch / zero-fill) | Deterministic cold-path page-table installation; avoids relying on best-effort `MAP_POPULATE`; lets Phase 6 measure lazy vs prefaulted. |
+| 4 | Zero-sized allocation contract in `MonotonicArena` | **Locked** | **A** — Return `nullptr` | Simple, safe against accidental dereference; avoids duplicate non-null pointers. Callers must distinguish `size == 0` from OOM. |
+| 5 | Debug vs Release validation & double-free policy in `FixedBlockPool` | **Locked** | **A** — Debug checks, Release zero-overhead caller contract | Keeps hot path minimal with no extra bitmap cache-line miss in production; catches misuse in debug/CI builds. |
+| 6 | Free-list representation in `FixedBlockPool` | **Locked** | **B** — Intrusive `uint32_t` index | 4-byte minimum block size, trivial bounds check (`idx < block_count`), position-independent/relocatable (fits `itch-xsk` 32-bit slab indices & future shared-memory use). |
+| 7 | Free-list initialization | **Locked** | **B** — Lazy high-water mark (bump first, recycle via LIFO free list) | O(1) startup even for huge slabs (e.g., `itch-xsk`); sequential packing keeps active working set compact. Safe because prefaulting (#3C) eliminates mid-burst page faults. Re-evaluate the extra branch in Phase 6 if measured. |
+| 8 | Sub-region slicing / alignment ownership | **Locked** | **B** — Explicit aligned slicing helper (keeps `HugePageArena` pure) | Prevents overlap and accidental false sharing at slice boundaries; alignment configurable (64 B default, or 128 B for adjacent-cache-line prefetcher isolation in IPC workloads). |
+
+**Language standard (Locked):** **C++20** — all three downstream projects target C++20, and `<bit>` (`std::has_single_bit`, `std::bit_ceil`) + `std::span<std::byte>` replace error-prone manual bit-twiddling and raw `(void*, size_t)` pairs cleanly.
+
+### Downstream Consumer Constraints (Out of Scope Now, Inform Interfaces)
+
+This library serves as the foundational memory layer for three planned HFT projects:
+
+- **`itch-xsk`** (NASDAQ ITCH 5.0 feed handler & L3 order book): needs 64-byte `OrderNode` slab with **32-bit slab indices** -> aligns directly with Decision #6B.
+- **`shmbus-mc`** (lock-free IPC bus & sequencer): needs **cross-process `MAP_SHARED`** HugeTLB mappings (`shm_open`/`memfd_create` + `mlock`) and **`alignas(128)`** isolation. Note: `HugePageArena` stays `MAP_PRIVATE | MAP_ANONYMOUS` for single-process arenas; keeping allocators decoupled over `(void*, size_t)` lets `shmbus-mc` supply its own shared mapping without bloating Phase 1.
+- **`ouch-risk-sim`** (OUCH 5.0 gateway & AVX2 risk firewall): needs a zero-heap-allocation order slab pool with intrusive freelist -> aligns directly with `FixedBlockPool`.
+
+*Note:* Language standard settled to **C++20** (see above).
 
 ---
 
@@ -173,8 +185,8 @@ hugepage-arena-allocator/
 
 | Phase | Objective | Status | Exit Gate |
 |---|---|---|---|
-| **Phase 0** | Research, verify host specs, settle Decisions #1–#8 | **In Progress** | Decisions recorded in Section 6; docs committed |
-| **Phase 1** | `HugePageArena` | Not Started | Strict failure (`HugePages_Total=0`), explicit fallback, real 2 MiB mapping + `/proc/self/smaps` check, move semantics, repeated create/destroy |
+| **Phase 0** | Research, verify host specs, settle Decisions #1–#8 | **Done** | Decisions #1–#8 & C++20 locked in Section 6 |
+| **Phase 1** | `HugePageArena` | **In Progress** | Strict failure (`HugePages_Total=0`), explicit fallback, real 2 MiB mapping + `/proc/self/smaps` check, move semantics, repeated create/destroy |
 | **Phase 2** | `MonotonicArena` | Not Started | Alignment tests, overflow near `SIZE_MAX`, zero-size, exact-fit exhaustion, bulk reset, misaligned base handling, zero-syscall proof |
 | **Phase 3** | `FixedBlockPool` | Not Started | Min size/stride rounding, LIFO reuse, exhaustion, reset, debug double-free/foreign-pointer checks, typed wrapper |
 | **Phase 4** | Integration | Not Started | Shared sliced arena & separate arenas simulating a market-data cycle; clean teardown, zero leaks |
