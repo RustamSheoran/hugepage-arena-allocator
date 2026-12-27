@@ -1,0 +1,231 @@
+# hugepage-arena-allocator — Architecture Blueprint
+
+> **Status:** Phase 0 (Research & Architectural Design)  
+> **Target:** Linux x86-64, C++17, single-threaded deterministic low-latency workloads  
+> **Host baseline (recorded 2026-12-28):** Linux `7.3.10-6-omarchy x86_64`, `g++ (GCC) 16.2.1`, supported huge page sizes `2048kB` (2 MiB) and `1048576kB` (1 GiB), `Hugepagesize: 2048 kB`, `HugePages_Total: 0`, `HugePages_Free: 0`.
+
+---
+
+## 1. Project Objective and Intended Use
+
+A custom C++17 memory allocation stack on Linux x86-64 for workloads where **predictable latency, low allocation overhead, zero steady-state syscalls, and reduced dTLB pressure** matter more than general-purpose flexibility—specifically patterns like a market-data or frame-processing loop:
+
+- **Short-lived scratch data** created during a processing cycle and discarded all at once (`MonotonicArena`).
+- **Fixed-size, longer-lived objects** allocated and recycled individually out of order (`FixedBlockPool`).
+- **Explicit HugeTLB backing memory** (`HugePageArena`) to keep the hot working set mapped with 2 MiB (or configurable) pages rather than 4 KiB pages.
+
+This is *not* a drop-in replacement for `malloc`. Its value comes from exploiting constraints that general-purpose allocators cannot assume: known lifetimes, fixed sizes, bulk reset, explicit huge page residency, and single-threaded ownership.
+
+---
+
+## 2. Review of Technical Assumptions
+
+1. **`HugePageArena` exposing "utilization" is a design smell.**
+   If `HugePageArena` owns an `mmap` region and hands memory to `MonotonicArena` and `FixedBlockPool`, it cannot know how many bytes those allocators have actually used without coupling itself upward to them—or acting as a bump allocator itself. Keep utilization tracking in the allocators (`MonotonicArena`, `FixedBlockPool`), not the OS mapping owner.
+
+2. **Explicit HugeTLB pages are stricter than `mmap` on 4 KiB pages.**
+   - `mmap` length *and* `munmap` length must be exact multiples of the huge page size; `munmap` on a HugeTLB mapping fails with `EINVAL` otherwise.
+   - Without `MAP_HUGE_*` flags, `MAP_HUGETLB` uses the system default (`Hugepagesize` in `/proc/meminfo`). Specifying `MAP_HUGE_2MB` / `MAP_HUGE_1GB` (or `log2(page_size) << MAP_HUGE_SHIFT`) explicitly is safer on kernels supporting multiple sizes.
+   - `MAP_HUGETLB` pages are non-swappable and reserved against `HugePages_Free` at `mmap` time (`HugePages_Rsvd`), *not* necessarily faulted into the page tables until first touch unless prefaulted (or mapped with `MAP_POPULATE`).
+   - If `vm.nr_overcommit_hugepages` is enabled, the kernel may allocate dynamic surplus huge pages via compaction, introducing latency jitter.
+
+3. **Zero syscalls != zero page faults.**
+   Even after `MAP_HUGETLB` reservation succeeds at startup, the first touch to each huge page causes a minor page fault (kernel trap to install the PMD entry and zero the page if needed). Zero steady-state faults requires **explicit prefaulting** before entering the hot path.
+
+4. **The bump-pointer formula has three hidden assumptions.**
+   ```
+   aligned_offset = (offset + alignment - 1) & ~(alignment - 1)
+   ```
+   - `alignment` must be a **non-zero power of two**.
+   - `offset + alignment - 1` can **overflow `std::size_t`** if `offset` is near `SIZE_MAX` (or if `alignment` is huge).
+   - Aligning an *offset* only aligns the resulting *pointer* if the base address itself is already at least `alignment`-aligned. A 2 MiB-aligned `mmap` satisfies any reasonable alignment <= 2 MiB, **but** a sub-region slice might not unless guaranteed or pointer-aligned directly.
+
+5. **Intrusive free lists and O(1) double-free detection conflict.**
+   An intrusive free list stores the "next" link inside the unused block itself, achieving zero per-allocated-block overhead. When a block is allocated, the pool holds *no metadata* for it. O(1) double-free detection requires extra state (side bitmap, generation counter, or state byte); debug-only O(N) free-list scanning is an alternative.
+
+6. **C++17 object lifetime semantics.**
+   Allocators return raw storage, not live objects. For non-trivial types, `MonotonicArena::reset()` cannot run destructors automatically without tracking them (which breaks O(1) reset and adds metadata overhead). For `FixedBlockPool`, raw memory block management (`allocate`/`deallocate`) and typed object lifetimes (`create<T>`/`destroy`) should stay cleanly layered.
+
+7. **2 MiB pages do not automatically mean better performance.**
+   If a workload's working set fits inside the CPU's L1/L2 4 KiB dTLB reach, HugeTLB won't help—and could even look slightly worse on microarchitectures with fewer large-page L1 dTLB entries. Benchmarks must sweep working-set sizes from KiB to hundreds of MiB.
+
+---
+
+## 3. System Architecture
+
+**Core principle:** `MonotonicArena` and `FixedBlockPool` do **not** depend on `HugePageArena`.
+
+```
+OS / Kernel (Linux HugeTLB subsystem)
+                 |
+                 v
+          HugePageArena            (owns mmap/munmap lifecycle, page size, fallback policy)
+                 |
+                 |  exposes raw non-owning memory region: (data, capacity, page_size)
+                 |
+       +---------+---------+
+       |                   |
+       v                   v
+ MonotonicArena      FixedBlockPool   (pure policy layers over caller-supplied memory)
+       |                   |
+       v                   v
+  Short-lived          Long-lived
+    objects             objects
+```
+
+**Why this separation matters:**
+- **Testability & Sanitizers:** AddressSanitizer does not automatically catch out-of-bounds bugs inside raw `mmap` slabs. Accepting any aligned `(void*, size_t)` region allows full ASan/UBSan testing on heap/stack memory, plus separate integration tests over `HugePageArena`.
+- **Flexibility:** The same allocators work with one shared `HugePageArena` (sliced at startup), separate `HugePageArena` instances, or ordinary aligned memory in benchmarks (cleanly isolating *allocator overhead* from *huge-page TLB impact*).
+- **Header hygiene:** `HugePageArena` isolates `<sys/mman.h>` and Linux macros inside a `.cpp` file. Neither allocator needs POSIX headers.
+
+**Shared vs. Separate Arenas:**
+Supported via composition rather than hard-coded choice:
+- *One shared arena (sliced):* Saves a 2 MiB page when both allocators are small; keeps hot working set in fewer TLB entries. Risk: no hardware guard page between regions (overrun corrupts neighbor), shared NUMA node.
+- *Separate arenas:* Clean failure isolation, independent lifetimes and destruction order, independent NUMA/page-size policies. Cost: 2 MiB rounding waste per arena.
+
+---
+
+## 4. Planned Repository Structure
+
+```
+hugepage-arena-allocator/
+├── include/
+│   └── hugepage_arena/
+│       ├── hugepage_arena.hpp     # Public interface for OS mapping owner (no <sys/mman.h>)
+│       ├── monotonic_arena.hpp    # Header-only bump allocator
+│       └── fixed_block_pool.hpp   # Header-only fixed-size intrusive pool
+├── src/
+│   └── hugepage_arena.cpp         # Linux mmap/munmap, HugeTLB discovery, prefaulting
+├── tests/
+│   ├── test_hugepage_arena.cpp
+│   ├── test_monotonic_arena.cpp
+│   └── test_fixed_block_pool.cpp
+├── benchmarks/
+│   ├── benchmark_allocations.cpp  # Throughput & latency vs malloc / pmr
+│   └── benchmark_tlb.cpp          # Working-set sweep (4 KiB vs 2 MiB HugeTLB)
+├── docs/
+│   ├── architecture.md            # This document & decisions log
+│   └── benchmarking.md            # Methodology, system specs, raw results (created in Phase 6)
+├── agent.md                       # Mentoring rules & project context for AI agents
+├── CMakeLists.txt
+├── README.md
+└── .gitignore
+```
+
+*Note:* Empty `examples/` directories are deferred until there is a concrete example to add.
+
+---
+
+## 5. Component Responsibilities and Contracts
+
+### Component A: `HugePageArena`
+- **Responsibility:** Own a single anonymous `mmap` region, expose base pointer, mapped size, actual backing page size, and HugeTLB status. Release via `munmap` on destruction.
+- **Ownership:** Move-only RAII type. Non-copyable.
+- **Key Configuration:**
+  - Requested size (reject unaligned vs. round up to page-size multiple — see Decision #2).
+  - Requested page size (default 2 MiB, validated against `/sys/kernel/mm/hugepages`).
+  - **Fallback policy (explicit enum, never silent):**
+    - `StrictHugeTLB`: fail if HugeTLB mapping cannot be obtained.
+    - `FallbackToRegularPages`: explicitly retry with 4 KiB pages *only when opted in*, recording `is_huge_page() == false`.
+  - **Prefault policy:** Explicit option (`None` vs `WriteZero` / `MAP_POPULATE`).
+- **Inspection:** `data()`, `size()`, `page_size()`, `is_huge_page()`, `capacity_bytes()`. No per-object utilization tracking here.
+- **Verification:** Confirm actual backing via `/proc/self/smaps` (`KernelPageSize`, `VmFlags: ht`) in tests.
+
+### Component B: `MonotonicArena`
+- **Responsibility:** O(1) bump-pointer allocation over a caller-owned `[base, base + size)` region, with arbitrary power-of-two alignment, overflow-safe bounds checking, and O(1) bulk reset.
+- **Ownership:** Non-owning view of backing memory. Does *not* call `munmap` or `free`.
+- **Core Operations:**
+  - `allocate(size, alignment)` -> aligned `void*` or `nullptr` on exhaustion/overflow.
+  - `reset()` -> reset cursor to `0` (trivially destructible contract).
+  - Optional later: marker-based `save()` / `restore(marker)`.
+  - Inspection: `used()`, `remaining()`, `capacity()`, `data()`.
+- **Preconditions:** `base != nullptr` (unless `size == 0`), `alignment` is a non-zero power of two.
+- **Syscalls:** Strictly zero in `allocate()` and `reset()`.
+
+### Component C: `FixedBlockPool`
+- **Responsibility:** O(1) allocate and free of uniform fixed-size blocks from a caller-owned `[base, base + size)` region without returning memory to the OS.
+- **Ownership:** Non-owning view of backing memory. Non-copyable.
+- **Configuration:** `block_size`, `block_alignment` (enforcing minimum size >= free-list link size and minimum alignment >= free-list link alignment; computing `stride = round_up(max(block_size, min_size), effective_alignment)`).
+- **Core Operations:**
+  - `allocate()` -> block pointer or `nullptr` if exhausted.
+  - `deallocate(ptr)` -> return block to free list.
+  - Inspection: `block_size()`, `block_stride()`, `capacity_blocks()`, `used_blocks()`, `available_blocks()`.
+- **Lifetime layer:** Keep raw storage (`allocate`/`deallocate`) separate from optional typed construction/destruction wrappers (`create<T>`/`destroy`).
+
+---
+
+## 6. Design Decisions Log (Open — To Be Settled in Phase 0)
+
+| # | Decision | Status | Chosen Option | Rationale |
+|---|---|---|---|---|
+| 1 | Error reporting in `HugePageArena` (exceptions vs factory + error code/status) | Open | — | — |
+| 2 | Requested size rounding (reject unaligned vs round up explicitly) | Open | — | — |
+| 3 | Prefaulting mechanism (`MAP_POPULATE` vs manual page-stride touch vs full `memset`) | Open | — | — |
+| 4 | Zero-sized allocation contract in `MonotonicArena` (`nullptr` vs current ptr) | Open | — | — |
+| 5 | Debug vs Release validation & double-free policy in `FixedBlockPool` | Open | — | — |
+| 6 | Free-list representation (intrusive pointer `void*` vs intrusive index `uint32_t`) | Open | — | — |
+| 7 | Free-list initialization (eager full threading vs lazy high-water mark) | Open | — | — |
+| 8 | Sub-region slicing / alignment ownership when sharing one arena | Open | — | — |
+
+---
+
+## 7. Engineering Roadmap
+
+| Phase | Objective | Status | Exit Gate |
+|---|---|---|---|
+| **Phase 0** | Research, verify host specs, settle Decisions #1–#8 | **In Progress** | Decisions recorded in Section 6; docs committed |
+| **Phase 1** | `HugePageArena` | Not Started | Strict failure (`HugePages_Total=0`), explicit fallback, real 2 MiB mapping + `/proc/self/smaps` check, move semantics, repeated create/destroy |
+| **Phase 2** | `MonotonicArena` | Not Started | Alignment tests, overflow near `SIZE_MAX`, zero-size, exact-fit exhaustion, bulk reset, misaligned base handling, zero-syscall proof |
+| **Phase 3** | `FixedBlockPool` | Not Started | Min size/stride rounding, LIFO reuse, exhaustion, reset, debug double-free/foreign-pointer checks, typed wrapper |
+| **Phase 4** | Integration | Not Started | Shared sliced arena & separate arenas simulating a market-data cycle; clean teardown, zero leaks |
+| **Phase 5** | Correctness & Hardening | Not Started | Clean under ASan+UBSan (with manual poisoning annotations), `-Wall -Wextra -Wpedantic -Wconversion -Wshadow` |
+| **Phase 6** | Benchmarking | Not Started | Reproducible `docs/benchmarking.md` comparing `malloc`/`free`, `std::pmr::*`, 4 KiB arenas, and 2 MiB HugeTLB arenas |
+
+*Optimization rule:* Do not optimize (e.g., `mbind`, 1 GiB pages, cache-line padding, `save()`/`restore()`) until Phase 6 produces baseline measurements.
+
+---
+
+## 8. Testing and Benchmarking Strategy
+
+### Testing
+- Run `MonotonicArena` and `FixedBlockPool` unit tests on aligned heap buffers under ASan + UBSan so sanitizer redzones work.
+- Add guarded `__asan_poison_memory_region` / `__asan_unpoison_memory_region` hooks for free/unallocated regions.
+- Verify `HugePageArena` failure path unprivileged (`HugePages_Total=0` -> `StrictHugeTLB` fails cleanly; `FallbackToRegularPages` succeeds with `is_huge_page() == false`).
+- Verify real 2 MiB mappings directly against `/proc/self/smaps` (`KernelPageSize: 2048 kB`, `VmFlags` containing `ht`).
+- Prove zero syscalls in hot loops via `strace` or `perf stat -e syscalls:sys_enter_mmap,syscalls:sys_enter_munmap,page-faults`.
+- Document sanitizer/Valgrind limitations with raw `MAP_HUGETLB` mappings.
+
+### Benchmarking
+Isolate two separate questions:
+1. **Allocator overhead (same 4 KiB backing):** `MonotonicArena` vs `std::pmr::monotonic_buffer_resource` vs `malloc`/`free`; `FixedBlockPool` vs `std::pmr::unsynchronized_pool_resource` vs `malloc`/`free`.
+2. **Page-size / TLB impact (same allocator):** 4 KiB backing vs 2 MiB HugeTLB (and optionally THP `MADV_HUGEPAGE`) across working-set sizes from KiB to hundreds of MiB.
+
+Controls: CPU pinning, warmup passes, init/prefault timed separately from steady state, compiler barriers / `DoNotOptimize`, repeated runs reporting **median, p99, and p99.9**.
+
+Metrics: latency (ns / cycles), throughput, memory overhead, `dTLB-load-misses`, `dTLB-loads`, `minor-faults`, `major-faults`, `L1-dcache-load-misses`, `LLC-load-misses`. Record CPU model, cache/dTLB topology, kernel, compiler/flags, governor/turbo state, and `/proc/meminfo` hugepage state.
+
+---
+
+## 9. Main Technical Risks and Failure Cases
+
+| Risk | Consequence | Mitigation |
+|---|---|---|
+| Silent fallback to 4 KiB pages | Benchmarks lie; tail latency regresses silently | Explicit fallback enum; verify `KernelPageSize` in `/proc/self/smaps` |
+| Unaligned `munmap` / partial unmap | `EINVAL`; leaked huge pages until process exit | Always pass exact stored `base` and page-rounded `mapped_size` to `munmap` |
+| Insufficient `nr_hugepages` / fragmentation | Startup `ENOMEM` despite free regular RAM | Test failure path continuously; document huge page reservation |
+| Arithmetic overflow in alignment/size math | Pointer escapes arena; silent corruption | Subtraction-based remaining-space checks; overflow-checked multiplication |
+| Sub-region misalignment | Aligned offset != aligned pointer -> UB / fault | Align pointer address itself or enforce base alignment precondition |
+| Dangling non-trivial objects on `reset()` | Resource leaks / UB on overwrite | Document trivial-destructibility; `static_assert` in typed helpers |
+| Double-free / foreign ptr in `FixedBlockPool` | Cycles/corruption in intrusive free list | Debug-mode validation; explicit release-mode contract |
+| Boundary overrun / false sharing in shared arena | Cross-allocator corruption or cache bouncing | Support separate arenas; align slices to >= 64 B; debug canaries |
+| Benchmarking artifacts | DCE, frequency scaling, working set < dTLB reach | Separate init vs hot path, sweep sizes, inspect asm, record machine state |
+
+---
+
+## 10. Primary References
+
+1. Linux Kernel HugeTLB Admin Guide: https://www.kernel.org/doc/html/latest/admin-guide/mm/hugetlbpage.html
+2. Linux man pages: `mmap(2)`, `munmap(2)`, `getrlimit(2)`, `getrusage(2)`, `proc(5)`
+3. C++ `std::align`: https://en.cppreference.com/w/cpp/memory/align
+4. C++ `<memory_resource>`: `std::pmr::monotonic_buffer_resource`, `std::pmr::unsynchronized_pool_resource`
+5. Host CPU/TLB discovery: `lscpu`, `getconf -a | grep CACHE`
