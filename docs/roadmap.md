@@ -1,0 +1,69 @@
+# Roadmap — `hugepage-arena-allocator`
+
+Quick checklist tracker for building the repository from start to finish. Full technical details live in [architecture.md](architecture.md).
+
+---
+
+## Phase 0 — Research & Decisions *(Done)*
+- [x] Inspect host hugepage config (`2048kB` & `1048576kB` supported, `HugePages_Total: 0`)
+- [x] Lock design decisions #1–#8 in [architecture.md](architecture.md)
+- [x] Lock language standard (**C++20**)
+- [ ] Read primary docs (`hugetlbpage.html`, `mmap(2)`, `munmap(2)`, `proc(5)`)
+- [ ] Record CPU cache & dTLB topology (`lscpu`, `getconf -a | grep CACHE`)
+
+## Phase 1 — `HugePageArena` *(Current)*
+- [ ] Create `CMakeLists.txt` (C++20, `-Wall -Wextra -Wpedantic -Wconversion -Wshadow`)
+- [ ] Design `include/hugepage_arena/hugepage_arena.hpp` (no `<sys/mman.h>` leakage)
+- [ ] Implement `src/hugepage_arena.cpp`:
+  - [ ] Input validation (non-zero, power-of-two page size, strict multiple of page size)
+  - [ ] Sysfs check (`/sys/kernel/mm/hugepages/hugepages-<N>kB`) + `MAP_HUGE_*` shift
+  - [ ] `mmap` with `StrictHugeTLB` vs `FallbackToRegularPages` (never silent)
+  - [ ] Explicit prefault (`None` / `TouchPages` / `ZeroFill`) with compiler-safe touch
+  - [ ] Move-only RAII lifecycle (`munmap` exact `ptr_` and `mapped_size_`)
+- [ ] Write `tests/test_hugepage_arena.cpp`:
+  - [ ] Invalid inputs & unaligned sizes rejected
+  - [ ] `StrictHugeTLB` fails cleanly with `ENOMEM` when `HugePages_Total=0`
+  - [ ] `FallbackToRegularPages` succeeds and reports `is_huge_page() == false`
+  - [ ] Move-construct / move-assign (no leak) / 1,000x create-destroy loop
+  - [ ] Real 2 MiB test (`sudo sysctl vm.nr_hugepages=4`): verify `/proc/self/smaps` shows `KernelPageSize: 2048 kB` and `VmFlags` contains `ht`
+  - [ ] Verify `ru_minflt` drop with `TouchPages` vs `None`
+- [ ] Senior code review & fixes
+
+## Phase 2 — `MonotonicArena` + Aligned Slicing
+- [ ] Design & implement aligned slicing helper (parameterized alignment: 64 B default, 128 B supported)
+- [ ] Implement header-only `include/hugepage_arena/monotonic_arena.hpp` over `std::span<std::byte>`
+- [ ] Overflow-safe alignment math (`std::has_single_bit`, subtraction-based remaining check)
+- [ ] `allocate(0, align)` returns `nullptr`; `reset()` is O(1)
+- [ ] Write `tests/test_monotonic_arena.cpp` (alignments 1..4096+, `SIZE_MAX` overflow, zero-size, exact-fit exhaustion, misaligned base, reset)
+- [ ] Prove zero syscalls during `allocate()` / `reset()` (`strace` or `perf stat`)
+- [ ] Senior code review & fixes
+
+## Phase 3 — `FixedBlockPool`
+- [ ] Implement header-only `include/hugepage_arena/fixed_block_pool.hpp` over `std::span<std::byte>`
+- [ ] Intrusive `uint32_t` index free list + lazy high-water mark init
+- [ ] Expose index API (`allocate_index`, `deallocate_index`, `at`) for `itch-xsk` compatibility
+- [ ] Enforce minimum block size (`>= sizeof(uint32_t)`) and stride alignment
+- [ ] Debug-only bounds, alignment, and double-free validation; Release zero-overhead
+- [ ] Optional thin typed wrapper (`create<T>` / `destroy`) separated from raw pool
+- [ ] Write `tests/test_fixed_block_pool.cpp` (stride rounding, LIFO reuse, exhaustion, reset, debug traps, typed lifetime)
+- [ ] Senior code review & fixes
+
+## Phase 4 — Integration
+- [ ] Shared single `HugePageArena` sliced across `MonotonicArena` + `FixedBlockPool` (64 B & 128 B aligned slices)
+- [ ] Separate `HugePageArena` instances for each allocator
+- [ ] Simulate market-data processing cycle (per-cycle scratch resets + persistent object churn)
+- [ ] Verify boundaries, independent resets, pressure/exhaustion, clean teardown
+
+## Phase 5 — Correctness & Hardening
+- [ ] Heap-backed test runs clean under `-fsanitize=address,undefined`
+- [ ] Guarded ASan manual poison/unpoison hooks for unallocated/free regions
+- [ ] Document sanitizer & Valgrind limitations on `MAP_HUGETLB` mappings
+- [ ] Zero warnings under `-Wall -Wextra -Wpedantic -Wconversion -Wshadow`
+
+## Phase 6 — Benchmarking (`docs/benchmarking.md`)
+- [ ] Record CPU, cache/dTLB topology, kernel, compiler flags, governor, `/proc/meminfo`
+- [ ] Allocator overhead (4 KiB backing): vs `malloc`/`free` and `std::pmr::*`
+- [ ] Page-size / TLB sweep (same allocator): 4 KiB vs 2 MiB HugeTLB across KiB -> hundreds of MiB
+- [ ] Report median, p99, p99.9, throughput, memory waste, `dTLB-load-misses`, `minor-faults`, `LLC-load-misses`
+- [ ] Separate cold-start/prefault timing from steady-state hot path
+- [ ] Decide (based on measurements only) whether any Phase 7 optimizations are justified

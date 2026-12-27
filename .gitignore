@@ -44,3 +44,6 @@ core.*
 *.swo
 *~
 .DS_Store
+
+# Local agent instructions
+agent.md
