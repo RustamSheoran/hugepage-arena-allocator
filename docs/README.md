@@ -23,3 +23,4 @@ Documentation mirrors the repository layout so every component's walkthrough sit
 - [tests/test_hugepage_arena.md](tests/test_hugepage_arena.md) — walkthrough of `tests/test_hugepage_arena.cpp` (harness, `/proc/self/smaps`, `getrusage` minor faults, all 10 tests).
 - [tests/test_monotonic_arena.md](tests/test_monotonic_arena.md) — docs for `tests/test_monotonic_arena.cpp` (all 7 tests, strict flags, zero-syscall proof).
 - [tests/test_fixed_block_pool.md](tests/test_fixed_block_pool.md) — docs for `tests/test_fixed_block_pool.cpp` (all 8 tests, exception rollback, `fork()` abort checks).
+- [tests/test_integration.md](tests/test_integration.md) — docs for `tests/test_integration.cpp` (shared sliced, separate arenas, market-data cycle, pressure/recovery).
