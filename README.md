@@ -120,7 +120,19 @@ Measured on `Linux 7.3.10-6-omarchy x86_64` with `test_hugepage_arena` touching 
 | 4 KiB fallback (`vm.nr_hugepages=0`) | 512 minor faults | 0 minor faults | 0 minor faults | — |
 | 2 MiB HugeTLB (`vm.nr_hugepages=4`) | 1 minor fault | 0 minor faults | 0 minor faults | `KernelPageSize: 2048 kB`, `VmFlags: ht` |
 
-*(Full allocator overhead, cache-cold latency, 64 KiB → 64 MiB HugeTLB sweep, and `perf stat` hardware counters: [docs/benchmarking.md](docs/benchmarking.md). Key measured results on `i5-4430`, core `3`: **2.60×** faster at 4 MiB, **6,201×** fewer `dTLB-load-misses` at 32 MiB, `0.98×` at 64 KiB.)*
+---
+
+## Benchmark Highlights
+
+Measured on `Intel(R) Core(TM) i5-4430` (Haswell, no HT, 6 MiB L3), pinned to core `3`, `-O3 -DNDEBUG` (`rdtsc + lfence` floor = `51 c` / `17.0 ns`, included in cycle numbers below). Full tables & methodology: [docs/benchmarking.md](docs/benchmarking.md).
+
+| Workload | Result | Takeaway |
+|---|---|---|
+| `MonotonicArena::allocate` (64 B) | **51 c** p50 · 66 c p99 | ~0–3 c above timer floor (`malloc`: 90 c p50, 2,982 c p99) |
+| `FixedBlockPool` free+alloc (64 B, 1,024 live) | **54 c** p50 (index & ptr) | Beats `malloc`/`free` (`72 c`) and `pmr::unsynchronized_pool` (`192 c`) |
+| 64 KiB pointer-chase (4 KiB vs 2 MiB) | `4.28` vs `4.36 ns/hop` (**0.98×**) | Fits in L1 dTLB — HugeTLB gives no win |
+| **4 MiB pointer-chase (4 KiB vs 2 MiB)** | `48.75` vs **`18.78 ns/hop`** (**2.60×**) | Inside 6 MiB L3, exceeds 4 MiB 4 KiB STLB (`perf`: 42.8× fewer dTLB misses, 3.38× fewer LLC misses) |
+| **32 MiB pointer-chase (`perf stat`, 10M hops)** | `8,793,669` vs **`1,418`** dTLB misses | **6,201× fewer dTLB misses** (`-8.5 ns/hop`); LLC misses identical (~10.04M vs 10.05M) |
 
 ---
 
@@ -154,6 +166,7 @@ hugepage-arena-allocator/
 │   ├── src/hugepage_arena.md
 │   └── tests/test_hugepage_arena.md
 ├── CMakeLists.txt
+├── LICENSE
 ├── .clang-format
 └── .clangd
 ```
@@ -171,3 +184,7 @@ hugepage-arena-allocator/
 - [Linux Kernel HugeTLB Admin Guide](https://www.kernel.org/doc/html/latest/admin-guide/mm/hugetlbpage.html)
 - Linux man pages: `mmap(2)`, `munmap(2)`, `getrusage(2)`, `proc(5)`
 - [C++ `std::align` reference](https://en.cppreference.com/w/cpp/memory/align)
+
+## License
+
+MIT License — see [LICENSE](LICENSE).
