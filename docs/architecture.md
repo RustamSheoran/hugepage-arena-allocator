@@ -1,6 +1,6 @@
 # hugepage-arena-allocator — Architecture Blueprint
 
-> **Status:** Complete (Phases 0–6 Done & Benchmarked)  
+> **Status:** Complete (`v1.0.0`) — Implemented, hardened, and benchmarked  
 > **Target:** Linux x86-64, C++20, single-threaded deterministic low-latency workloads  
 > **Host baseline (recorded 2026-12-28):** Linux `7.3.10-6-omarchy x86_64`, `g++ (GCC) 16.2.1`, supported huge page sizes `2048kB` (2 MiB) and `1048576kB` (1 GiB), `Hugepagesize: 2048 kB`, `HugePages_Total: 0`, `HugePages_Free: 0`.
 
@@ -104,8 +104,11 @@ hugepage-arena-allocator/
 │   ├── benchmark_allocations.cpp  # Throughput & latency vs malloc / pmr
 │   └── benchmark_tlb.cpp          # Working-set sweep (4 KiB vs 2 MiB HugeTLB)
 ├── docs/
+│   ├── README.md                  # Documentation index
 │   ├── architecture.md            # This document & decisions log
-│   └── benchmarking.md            # Methodology, system specs, raw results (created in Phase 6)
+│   ├── hardening.md               # Compiler flags, sanitizers, gdb/objdump
+│   ├── benchmarking.md            # Methodology, system specs, raw results
+│   └── interview-prep.md          # Screening & hard HFT interview questions
 ├── agent.md                       # Mentoring rules & project context for AI agents
 ├── CMakeLists.txt
 ├── README.md
@@ -169,31 +172,24 @@ hugepage-arena-allocator/
 
 **Language standard (Locked):** **C++20** — all three downstream projects target C++20, and `<bit>` (`std::has_single_bit`, `std::bit_ceil`) + `std::span<std::byte>` replace error-prone manual bit-twiddling and raw `(void*, size_t)` pairs cleanly.
 
-### Downstream Consumer Constraints (Out of Scope Now, Inform Interfaces)
-
-This library serves as the foundational memory layer for three planned HFT projects:
-
-- **`itch-xsk`** (NASDAQ ITCH 5.0 feed handler & L3 order book): needs 64-byte `OrderNode` slab with **32-bit slab indices** -> aligns directly with Decision #6B.
-- **`shmbus-mc`** (lock-free IPC bus & sequencer): needs **cross-process `MAP_SHARED`** HugeTLB mappings (`shm_open`/`memfd_create` + `mlock`) and **`alignas(128)`** isolation. Note: `HugePageArena` stays `MAP_PRIVATE | MAP_ANONYMOUS` for single-process arenas; keeping allocators decoupled over `(void*, size_t)` lets `shmbus-mc` supply its own shared mapping without bloating Phase 1.
-- **`ouch-risk-sim`** (OUCH 5.0 gateway & AVX2 risk firewall): needs a zero-heap-allocation order slab pool with intrusive freelist -> aligns directly with `FixedBlockPool`.
-
-*Note:* Language standard settled to **C++20** (see above).
+- **Downstream reuse (`itch-xsk`, `shmbus-mc`, `ouch-risk-sim`):**
+  - `itch-xsk`: 64-byte `OrderNode` slab with **32-bit slab indices** -> aligns directly with Decision #6B (`FixedBlockPool::allocate_index()`).
+  - `shmbus-mc`: cross-process `MAP_SHARED` (`shm_open`/`memfd_create` + `mlock`) + `alignas(128)` -> `HugePageArena` stays `MAP_PRIVATE | MAP_ANONYMOUS`; `shmbus-mc` supplies its own shared region into the decoupled allocators + `slice_aligned(..., CachePairSize)`.
+  - `ouch-risk-sim`: zero-heap-allocation order slab pool -> aligns directly with `FixedBlockPool`.
 
 ---
 
-## 7. Engineering Roadmap
+## 7. Completed Milestones
 
-| Phase | Objective | Status | Exit Gate |
-|---|---|---|---|
-| **Phase 0** | Research, verify host specs, settle Decisions #1–#8 | **Done** | Decisions #1–#8 & C++20 locked in Section 6 |
-| **Phase 1** | `HugePageArena` | **Done** | Verified in both `HugePages_Total=0` (`512 -> 0` faults, `ENOMEM` strict fail) and `vm.nr_hugepages=4` (`1 -> 0` faults, `/proc/self/smaps` `2048 kB` + `ht`) |
-| **Phase 2** | `MonotonicArena` | **Done** | `slice.hpp` + `monotonic_arena.hpp`; 7/7 tests passing with `-Wsign-conversion`; `g++ -O2 -S` proves zero `call`/`syscall` instructions (`reset()` = `movq $0, 16(%rdi); ret`) |
-| **Phase 3** | `FixedBlockPool` | **Done** | `fixed_block_pool.hpp` (Debug, Release `-O2 -DNDEBUG`, `-fno-exceptions` clean); 8/8 tests passing including `fork()` abort checks and exception rollback |
-| **Phase 4** | Integration | **Done** | `tests/test_integration.cpp` — 4/4 passing on real 2048 KiB HugeTLB (shared sliced, separate arenas, 1,000-cycle market-data sim, exhaustion/recovery) |
-| **Phase 5** | Correctness & Hardening | **Done** | Debug, Release (`-O3 -DNDEBUG`), and ASan+UBSan all clean with `-Wsign-conversion` everywhere; `docs/hardening.md` documents `MAP_HUGETLB` + ASan shadow-memory findings (`none=65 touch=63 zero=0`) and `gdb`/`objdump` |
-| **Phase 6** | Benchmarking | **Done** | Reproducible `docs/benchmarking.md`: `MonotonicArena` ~timer floor, `FixedBlockPool` index==ptr (`54 c` vs `72 c` malloc / `192 c` pmr), **2.60×** at 4 MiB, **6,201×** fewer dTLB misses at 32 MiB |
-
-*Optimization rule:* Do not optimize (e.g., `mbind`, 1 GiB pages, cache-line padding, `save()`/`restore()`) until Phase 6 produces baseline measurements.
+| Phase | Objective | Summary |
+|---|---|---|
+| **0** | Design & Decisions | Locked Decisions #1–#8, C++20, and decoupled `std::span<std::byte>` architecture |
+| **1** | `HugePageArena` | Verified on `HugePages_Total=0` (`ENOMEM`, `512 -> 0` faults) and `vm.nr_hugepages=4` (`smaps` `2048 kB` + `ht`, `1 -> 0` faults) |
+| **2** | `MonotonicArena` + `slice.hpp` | 7/7 tests under `-Wsign-conversion`; `g++ -O2 -S` proves zero `call`/`syscall` (`reset()` = `movq $0, 16(%rdi); ret`) |
+| **3** | `FixedBlockPool` | Clean across Debug, Release (`-O3 -DNDEBUG`), and `-fno-exceptions`; 8/8 tests incl. `fork()` abort checks and exception rollback |
+| **4** | Integration | 4/4 tests on real 2048 KiB HugeTLB (shared sliced, separate arenas, 1,000-cycle sim, exhaustion/recovery) |
+| **5** | Hardening | Zero warnings (`-Wsign-conversion` everywhere), ASan+UBSan clean; documented ASan 1:8 shadow-memory faults (`none=65 touch=63 zero=0`) |
+| **6** | Benchmarking | `MonotonicArena` ~51 c timer floor, `FixedBlockPool` 54 c (vs 72 c `malloc`, 192 c `pmr`), **2.60×** at 4 MiB, **6,201×** fewer dTLB misses at 32 MiB |
 
 ---
 

@@ -161,10 +161,20 @@ hugepage-arena-allocator/
 │   ├── architecture.md
 │   ├── benchmarking.md
 │   ├── hardening.md
-│   ├── roadmap.md
-│   ├── include/hugepage_arena.md
-│   ├── src/hugepage_arena.md
-│   └── tests/test_hugepage_arena.md
+│   ├── interview-prep.md
+│   ├── resume.md
+│   ├── include/
+│   │   ├── fixed_block_pool.md
+│   │   ├── hugepage_arena.md
+│   │   ├── monotonic_arena.md
+│   │   └── slice.md
+│   ├── src/
+│   │   └── hugepage_arena.md
+│   └── tests/
+│       ├── test_fixed_block_pool.md
+│       ├── test_hugepage_arena.md
+│       ├── test_integration.md
+│       └── test_monotonic_arena.md
 ├── CMakeLists.txt
 ├── LICENSE
 ├── .clang-format
@@ -175,9 +185,11 @@ hugepage-arena-allocator/
 
 ## Documentation
 
-- [docs/README.md](docs/README.md) — documentation index and code walkthroughs
-- [docs/architecture.md](docs/architecture.md) — architecture, decisions log, risks, and references
-- [docs/roadmap.md](docs/roadmap.md) — phase-by-phase engineering checklist
+- [docs/README.md](docs/README.md) — full documentation index and line-by-line code walkthroughs
+- [docs/architecture.md](docs/architecture.md) — architecture, decisions log, risks, and primary references
+- [docs/hardening.md](docs/hardening.md) — compiler flags, Debug/Release/ASan+UBSan results, `gdb`/`objdump` commands
+- [docs/benchmarking.md](docs/benchmarking.md) — methodology, full benchmark tables, and `perf stat` counters
+- [docs/interview-prep.md](docs/interview-prep.md) — 6 basic + 12 hard HFT interview questions and blank-editor drill
 
 ## Primary References
 
