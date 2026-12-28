@@ -30,16 +30,16 @@ Quick checklist tracker for building the repository from start to finish. Full t
   - [x] Verify `ru_minflt` drop with `TouchPages` & `ZeroFill` vs `None` (`512 -> 0` on 4 KiB; `1 -> 0` on 2 MiB HugeTLB)
 - [x] Senior code review & fixes
 
-## Phase 2 — `MonotonicArena` + Aligned Slicing *(Current)*
-- [ ] Design & implement aligned slicing helper (parameterized alignment: 64 B default, 128 B supported)
-- [ ] Implement header-only `include/hugepage_arena/monotonic_arena.hpp` over `std::span<std::byte>`
-- [ ] Overflow-safe alignment math (`std::has_single_bit`, subtraction-based remaining check)
-- [ ] `allocate(0, align)` returns `nullptr`; `reset()` is O(1)
-- [ ] Write `tests/test_monotonic_arena.cpp` (alignments 1..4096+, `SIZE_MAX` overflow, zero-size, exact-fit exhaustion, misaligned base, reset)
-- [ ] Prove zero syscalls during `allocate()` / `reset()` (`strace` or `perf stat`)
-- [ ] Senior code review & fixes
+## Phase 2 — `MonotonicArena` + Aligned Slicing *(Done)*
+- [x] Design & implement aligned slicing helper `include/hugepage_arena/slice.hpp` (parameterized alignment: 64 B default, 128 B supported)
+- [x] Implement header-only `include/hugepage_arena/monotonic_arena.hpp` over `std::span<std::byte>`
+- [x] Overflow-safe alignment math (`std::has_single_bit`, subtraction-based remaining check)
+- [x] `allocate(0, align)` returns `nullptr`; `reset()` is O(1)
+- [x] Write `tests/test_monotonic_arena.cpp` (7/7 passing with `-Wsign-conversion`: alignments 1..4096+, `SIZE_MAX` overflow, zero-size, exact-fit exhaustion, misaligned base, reset, `slice_aligned`)
+- [x] Prove zero syscalls during `allocate()` / `reset()` (verified via `g++ -O2 -S`: zero `call`/`syscall` instructions; `reset()` compiles to `movq $0, 16(%rdi); ret`)
+- [x] Senior code review & fixes
 
-## Phase 3 — `FixedBlockPool`
+## Phase 3 — `FixedBlockPool` *(Current)*
 - [ ] Implement header-only `include/hugepage_arena/fixed_block_pool.hpp` over `std::span<std::byte>`
 - [ ] Intrusive `uint32_t` index free list + lazy high-water mark init
 - [ ] Expose index API (`allocate_index`, `deallocate_index`, `at`) for `itch-xsk` compatibility

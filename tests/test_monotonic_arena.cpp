@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "hugepage_arena/monotonic_arena.hpp"
+#include "hugepage_arena/slice.hpp"
 
 #define CHECK(expr)                                                           \
   do {                                                                        \
@@ -179,6 +180,51 @@ bool test_bulk_reset_and_reuse() {
   return true;
 }
 
+bool test_slice_aligned() {
+  using hugepage_arena::CacheLineSize;
+  using hugepage_arena::CachePairSize;
+  using hugepage_arena::slice_aligned;
+
+  alignas(128) std::array<std::byte, 512> buf{};
+  std::span<std::byte> remaining(buf.data() + 5, buf.size() - 5);
+
+  auto slice_a = slice_aligned(remaining, 64, CacheLineSize);
+  CHECK(slice_a.size() == 64);
+  const auto addr_a = reinterpret_cast<std::uintptr_t>(slice_a.data());
+  CHECK(addr_a % CacheLineSize == 0);
+
+  auto slice_b = slice_aligned(remaining, 80, CachePairSize);
+  CHECK(slice_b.size() == 80);
+  const auto addr_b = reinterpret_cast<std::uintptr_t>(slice_b.data());
+  CHECK(addr_b % CachePairSize == 0);
+  CHECK(addr_a + slice_a.size() <= addr_b);
+
+  // Failed slices must leave `remaining` untouched.
+  std::byte* rem_ptr_before = remaining.data();
+  const std::size_t rem_size_before = remaining.size();
+  constexpr std::size_t kMax = std::numeric_limits<std::size_t>::max();
+
+  CHECK(slice_aligned(remaining, 0, CacheLineSize).empty());
+  CHECK(slice_aligned(remaining, 16, 48).empty());
+  CHECK(slice_aligned(remaining, rem_size_before + 1, 1).empty());
+  CHECK(slice_aligned(remaining, kMax, CacheLineSize).empty());
+  CHECK(remaining.data() == rem_ptr_before);
+  CHECK(remaining.size() == rem_size_before);
+
+  // Verify two MonotonicArenas operate independently over disjoint slices.
+  MonotonicArena arena_a(slice_a);
+  MonotonicArena arena_b(slice_b);
+  auto* a_bytes = static_cast<std::byte*>(arena_a.allocate(64, 1));
+  auto* b_bytes = static_cast<std::byte*>(arena_b.allocate(80, 1));
+  CHECK(a_bytes != nullptr && b_bytes != nullptr);
+  a_bytes[63] = std::byte{0x11};
+  b_bytes[0] = std::byte{0x22};
+  arena_a.reset();
+  CHECK(b_bytes[0] == std::byte{0x22});
+
+  return true;
+}
+
 struct TestCase {
   const char* name;
   bool (*fn)();
@@ -194,6 +240,7 @@ int main() {
       {"misaligned_base", test_misaligned_base},
       {"overflow_and_exact_fit_exhaustion", test_overflow_and_exact_fit_exhaustion},
       {"bulk_reset_and_reuse", test_bulk_reset_and_reuse},
+      {"slice_aligned", test_slice_aligned},
   };
 
   std::size_t passed = 0;
