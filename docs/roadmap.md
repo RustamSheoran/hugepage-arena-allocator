@@ -12,14 +12,15 @@ Quick checklist tracker for building the repository from start to finish. Full t
 - [ ] Record CPU cache & dTLB topology (`lscpu`, `getconf -a | grep CACHE`)
 
 ## Phase 1 — `HugePageArena` *(Current)*
-- [ ] Create `CMakeLists.txt` (C++20, `-Wall -Wextra -Wpedantic -Wconversion -Wshadow`)
-- [ ] Design `include/hugepage_arena/hugepage_arena.hpp` (no `<sys/mman.h>` leakage)
-- [ ] Implement `src/hugepage_arena.cpp`:
-  - [ ] Input validation (non-zero, power-of-two page size, strict multiple of page size)
-  - [ ] Sysfs check (`/sys/kernel/mm/hugepages/hugepages-<N>kB`) + `MAP_HUGE_*` shift
-  - [ ] `mmap` with `StrictHugeTLB` vs `FallbackToRegularPages` (never silent)
-  - [ ] Explicit prefault (`None` / `TouchPages` / `ZeroFill`) with compiler-safe touch
-  - [ ] Move-only RAII lifecycle (`munmap` exact `ptr_` and `mapped_size_`)
+- [x] Create `CMakeLists.txt` (C++20, `-Wall -Wextra -Wpedantic -Wconversion -Wshadow`)
+- [x] Configure `.clang-format` (Google style, C++20, 100-col, `SeparateDefinitionBlocks: Always`) & `.clangd` (`-std=c++20`)
+- [x] Design `include/hugepage_arena/hugepage_arena.hpp` (no `<sys/mman.h>` leakage) — walkthrough: [hugepage_arena_hpp.md](hugepage_arena_hpp.md)
+- [x] Implement `src/hugepage_arena.cpp` — walkthrough: [hugepage_arena_cpp.md](hugepage_arena_cpp.md):
+  - [x] Input validation (non-zero, power-of-two page size, strict multiple of page size)
+  - [x] Sysfs check (`/sys/kernel/mm/hugepages/hugepages-<N>kB`) + `MAP_HUGE_*` shift
+  - [x] `mmap` with `StrictHugeTLB` vs `FallbackToRegularPages` (never silent)
+  - [x] Explicit prefault (`None` / `TouchPages` / `ZeroFill`) with compiler-safe touch
+  - [x] Move-only RAII lifecycle (`munmap` exact `ptr_` and `mapped_size_`)
 - [ ] Write `tests/test_hugepage_arena.cpp`:
   - [ ] Invalid inputs & unaligned sizes rejected
   - [ ] `StrictHugeTLB` fails cleanly with `ENOMEM` when `HugePages_Total=0`

@@ -36,11 +36,10 @@ MonotonicArena  FixedBlockPool   (decoupled policy layers over caller-supplied m
   - [CMakeLists.txt](CMakeLists.txt) — C++20 static library (`hugepage_arena` / `hugepage_arena::hugepage_arena`) with strict warnings (`-Wall -Wextra -Wpedantic -Wconversion -Wshadow`) and `compile_commands.json` export.
   - [.clang-format](.clang-format) (Google style, C++20, 100-column limit) and [.clangd](.clangd) (`-std=c++20`).
   - [include/hugepage_arena/hugepage_arena.hpp](include/hugepage_arena/hugepage_arena.hpp) — public interface (no `<sys/mman.h>` leakage), policy enums (`FallbackPolicy`, `PrefaultPolicy`), explicit error reporting (`ArenaError` + `sys_errno`, no exceptions), `CreateOptions`, `CreateResult`, and move-only RAII `HugePageArena`.
-  - [src/hugepage_arena.cpp](src/hugepage_arena.cpp) — private constructor, destructor (`munmap`), move constructor, move assignment (with self-move guard and old-mapping cleanup), and a temporary `create()` stub.
-  - Line-by-line header walkthrough in [docs/hugepage_arena_hpp.md](docs/hugepage_arena_hpp.md).
+  - [src/hugepage_arena.cpp](src/hugepage_arena.cpp) — complete implementation: input validation, `/sys/kernel/mm/hugepages` sysfs check, `MAP_HUGE_SHIFT` encoding, `mmap` with `StrictHugeTLB` vs explicit `FallbackToRegularPages`, `TouchPages`/`ZeroFill`/`None` prefaulting, and move-only RAII `munmap` lifecycle.
+  - Line-by-line walkthroughs in [docs/hugepage_arena_hpp.md](docs/hugepage_arena_hpp.md) and [docs/hugepage_arena_cpp.md](docs/hugepage_arena_cpp.md).
 
 ### Not Yet Implemented
-- `HugePageArena::create()` (`options` validation, `/sys/kernel/mm/hugepages` discovery, `mmap` with `MAP_HUGETLB` and explicit fallback, prefaulting).
 - `tests/test_hugepage_arena.cpp` (and `/proc/self/smaps` verification).
 - `MonotonicArena` and aligned slicing helper (Phase 2).
 - `FixedBlockPool` with intrusive `uint32_t` index free list and lazy high-water mark (Phase 3).
@@ -67,3 +66,4 @@ There is no runnable executable yet until `tests/test_hugepage_arena.cpp` is add
 - [docs/architecture.md](docs/architecture.md) — system architecture, design decisions log, risks, and primary references.
 - [docs/roadmap.md](docs/roadmap.md) — checklist tracker across Phases 0–6.
 - [docs/hugepage_arena_hpp.md](docs/hugepage_arena_hpp.md) — line-by-line interview walkthrough of `hugepage_arena.hpp`.
+- [docs/hugepage_arena_cpp.md](docs/hugepage_arena_cpp.md) — line-by-line interview walkthrough of `hugepage_arena.cpp`.
