@@ -2,7 +2,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <iostream>
+#include <limits>
 #include <span>
+#include <utility>
 
 #include "hugepage_arena/monotonic_arena.hpp"
 
@@ -119,6 +121,64 @@ bool test_misaligned_base() {
   return true;
 }
 
+bool test_overflow_and_exact_fit_exhaustion() {
+  alignas(64) std::array<std::byte, 128> buf{};
+  MonotonicArena arena(buf);
+
+  constexpr std::size_t kMax = std::numeric_limits<std::size_t>::max();
+  CHECK(arena.allocate(kMax, 8) == nullptr);
+  CHECK(arena.allocate(kMax - 7, 8) == nullptr);
+  CHECK(arena.allocate(16, std::size_t{1} << 63) == nullptr);
+  CHECK(arena.used() == 0);
+
+  CHECK(arena.allocate(10, 1) != nullptr);
+  CHECK(arena.used() == 10);
+  CHECK(arena.remaining() == 118);
+
+  // Size exceeds remaining bytes.
+  CHECK(arena.allocate(119, 1) == nullptr);
+  CHECK(arena.used() == 10);
+
+  // Size fits alone, but alignment padding pushes it past capacity.
+  CHECK(arena.allocate(118, 64) == nullptr);
+  CHECK(arena.used() == 10);
+
+  // Exact fit leaves zero bytes remaining.
+  CHECK(arena.allocate(118, 1) != nullptr);
+  CHECK(arena.remaining() == 0);
+  CHECK(arena.used() == buf.size());
+  CHECK(arena.allocate(1, 1) == nullptr);
+
+  return true;
+}
+
+bool test_bulk_reset_and_reuse() {
+  alignas(64) std::array<std::byte, 128> buf{};
+  MonotonicArena arena(buf);
+
+  void* first = arena.allocate(64, 64);
+  CHECK(first != nullptr);
+  CHECK(arena.allocate(64, 64) != nullptr);
+  CHECK(arena.allocate(1, 1) == nullptr);
+
+  arena.reset();
+  CHECK(arena.used() == 0);
+  CHECK(arena.remaining() == buf.size());
+
+  void* reused = arena.allocate(64, 64);
+  CHECK(reused == first);
+
+  // Quick move check: moved-from arena becomes empty.
+  MonotonicArena moved(std::move(arena));
+  CHECK(moved.used() == 64);
+  CHECK(moved.capacity() == buf.size());
+  CHECK(arena.data() == nullptr);
+  CHECK(arena.capacity() == 0);
+  CHECK(arena.used() == 0);
+
+  return true;
+}
+
 struct TestCase {
   const char* name;
   bool (*fn)();
@@ -132,6 +192,8 @@ int main() {
       {"invalid_alignments", test_invalid_alignments},
       {"alignments_and_non_overlap", test_alignments_and_non_overlap},
       {"misaligned_base", test_misaligned_base},
+      {"overflow_and_exact_fit_exhaustion", test_overflow_and_exact_fit_exhaustion},
+      {"bulk_reset_and_reuse", test_bulk_reset_and_reuse},
   };
 
   std::size_t passed = 0;
