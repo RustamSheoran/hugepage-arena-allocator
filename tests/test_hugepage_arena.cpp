@@ -447,12 +447,14 @@ int main() {
       {"real_hugetlb_smaps", test_real_hugetlb_smaps},
   };
 
-  int failures = 0;
-  int skipped = 0;
+  std::size_t passed = 0;
+  std::size_t failures = 0;
+  std::size_t skipped = 0;
   for (const TestCase& test : kTests) {
     const TestStatus status = test.fn();
     if (status == TestStatus::Pass) {
       std::cout << "[PASS] " << test.name << "\n";
+      ++passed;
     } else if (status == TestStatus::Skip) {
       std::cout << "[SKIP] " << test.name << "\n";
       ++skipped;
@@ -462,8 +464,7 @@ int main() {
     }
   }
 
-  std::cout << "\nSummary: " << (std::size(kTests) - failures - skipped)
-            << " passed, " << skipped << " skipped, " << failures
-            << " failed\n";
+  std::cout << "\nSummary: " << passed << " passed, " << skipped << " skipped, "
+            << failures << " failed\n";
   return failures == 0 ? 0 : 1;
 }
