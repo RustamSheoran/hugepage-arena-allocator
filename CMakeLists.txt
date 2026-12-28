@@ -33,9 +33,8 @@ option(HUGEPAGE_ARENA_BUILD_TESTS "Build test executables" ON)
 
 if(HUGEPAGE_ARENA_BUILD_TESTS)
   enable_testing()
-  # Uncomment once you create tests/test_hugepage_arena.cpp:
-  # add_executable(test_hugepage_arena tests/test_hugepage_arena.cpp)
-  # target_link_libraries(test_hugepage_arena PRIVATE hugepage_arena::hugepage_arena)
-  # target_compile_options(test_hugepage_arena PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
-  # add_test(NAME hugepage_arena COMMAND test_hugepage_arena)
+  add_executable(test_hugepage_arena tests/test_hugepage_arena.cpp)
+  target_link_libraries(test_hugepage_arena PRIVATE hugepage_arena::hugepage_arena)
+  target_compile_options(test_hugepage_arena PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+  add_test(NAME hugepage_arena COMMAND test_hugepage_arena)
 endif()
