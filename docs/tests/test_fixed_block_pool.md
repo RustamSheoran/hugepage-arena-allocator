@@ -22,7 +22,7 @@
 | 4 | `test_exhaustion_and_recovery` | Stamps every live slot with a unique tag byte, exhausts the pool (`InvalidIndex` / `nullptr`), frees interior slots `2` and `5`, confirms live neighbors are untouched by intrusive free-list writes, and re-allocates `5` then `2`. |
 | 5 | `test_pointer_api_and_nullptr` | Verifies `deallocate(nullptr)` is a safe no-op, `allocate()` matches `at(idx)`, and freeing via pointer immediately recycles that exact address. |
 | 6 | `test_reset_and_move_semantics` | Verifies O(1) `reset()` restarts at index `0`, move construction zeroes the source, self-move (`pool = std::move(alias)`) preserves state, and move assignment replaces a live pool cleanly. |
-| 7 | `test_typed_create_and_destroy` | Tracks live constructor/destructor counts across `create<Tracked>` / `destroy`, verifies `destroy(nullptr)` is safe, checks exhaustion doesn't construct, and confirms a throwing constructor (`MaybeThrow`) rolls back the slot cleanly (`used() == 0`). |
+| 7 | `test_typed_create_and_destroy` | Tracks live constructor/destructor counts across `create<Tracked>` / `destroy`, verifies `destroy(nullptr)` is safe, checks exhaustion doesn't construct, confirms `Oversized` (`128 B > 64 B`) and `OverAligned` (`alignof 64 > 16`) return `nullptr` with `used()` unchanged in both Debug and Release, and confirms a throwing constructor (`MaybeThrow`) rolls back the slot cleanly (`used() == 0`). |
 | 8 | `test_debug_validation_checks` | Under `#ifndef NDEBUG`, forks child processes (`expect_abort`) to verify double-free by index, out-of-range index (`99`), misaligned pointer (`at(0) + 1`), and foreign pointer (`&foreign`) all abort with `SIGABRT`. |
 
 ---

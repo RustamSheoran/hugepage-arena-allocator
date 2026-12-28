@@ -113,26 +113,21 @@ int main() {
 
 ## Verified Kernel Behavior (`HugePageArena`)
 
-Measured on `Linux 7.3.10-6-omarchy x86_64` with `test_hugepage_arena` touching every 4 KiB offset across a 2 MiB mapping (`getrusage` `ru_minflt`):
-
-| Backing | `PrefaultPolicy::None` | `PrefaultPolicy::TouchPages` | `PrefaultPolicy::ZeroFill` | `/proc/self/smaps` |
-|---|---:|---:|---:|---|
-| 4 KiB fallback (`vm.nr_hugepages=0`) | 512 minor faults | 0 minor faults | 0 minor faults | — |
-| 2 MiB HugeTLB (`vm.nr_hugepages=4`) | 1 minor fault | 0 minor faults | 0 minor faults | `KernelPageSize: 2048 kB`, `VmFlags: ht` |
+Minor page-fault counts (`getrusage` `ru_minflt`, 2 MiB mapping touched every 4 KiB) and `/proc/self/smaps` verification (`KernelPageSize: 2048 kB`, `VmFlags: ht`) are recorded in [docs/tests/test_hugepage_arena.md](docs/tests/test_hugepage_arena.md#4-real-measured-results-both-host-states-verified).
 
 ---
 
 ## Benchmark Highlights
 
-Measured on `Intel(R) Core(TM) i5-4430` (Haswell, no HT, 6 MiB L3), pinned to core `3`, `-O3 -DNDEBUG` (`rdtsc + lfence` floor = `51 c` / `17.0 ns`, included in cycle numbers below). Full tables & methodology: [docs/benchmarking.md](docs/benchmarking.md).
+Measured on `Intel(R) Core(TM) i5-4430` (Haswell, no HT, 6 MiB L3), pinned to core `3`, `-O3 -DNDEBUG`. Allocation percentiles are **per-op averages of 1,000-op batches** (`0.05 c/op` timer floor), not single calls. Full tables & methodology: [docs/benchmarking.md](docs/benchmarking.md).
 
 | Workload | Result | Takeaway |
 |---|---|---|
-| `MonotonicArena::allocate` (64 B) | **51 c** p50 · 66 c p99 | ~0–3 c above timer floor (`malloc`: 90 c p50, 2,982 c p99) |
-| `FixedBlockPool` free+alloc (64 B, 1,024 live) | **54 c** p50 (index & ptr) | Beats `malloc`/`free` (`72 c`) and `pmr::unsynchronized_pool` (`192 c`) |
-| 64 KiB pointer-chase (4 KiB vs 2 MiB) | `4.28` vs `4.36 ns/hop` (**0.98×**) | Fits in L1 dTLB — HugeTLB gives no win |
-| **4 MiB pointer-chase (4 KiB vs 2 MiB)** | `48.75` vs **`18.78 ns/hop`** (**2.60×**) | Inside 6 MiB L3, exceeds 4 MiB 4 KiB STLB (`perf`: 42.8× fewer dTLB misses, 3.38× fewer LLC misses) |
-| **32 MiB pointer-chase (`perf stat`, 10M hops)** | `8,793,669` vs **`1,418`** dTLB misses | **6,201× fewer dTLB misses** (`-8.5 ns/hop`); LLC misses identical (~10.04M vs 10.05M) |
+| `MonotonicArena::allocate` (64 B, 100k live) | **1.58 c/op** p50 (0.53 ns) | vs. `pmr::monotonic_buffer` (`8.45 c/op`), prefaulted `malloc(64)` (`45.07 c/op`) |
+| `FixedBlockPool` free+alloc (64 B, 1,024 live) | **6.61 c/op** ptr · 13.63 c/op index | vs. `malloc`/`free` (`22.67 c/op`), `pmr::unsynchronized_pool` (`130.06 c/op`) |
+| 64 KiB pointer-chase (5M-hop sweep) | `4.28` vs `4.36 ns/hop` (**0.98×**) | Fits in L1 dTLB — HugeTLB gives no win |
+| **4 MiB pointer-chase (`perf stat`, 10M hops)** | `45.70` vs **`21.39 ns/hop`** (**2.14×**) | Same run: **42.8×** fewer dTLB misses (`66,322 → 1,551`), **3.38×** fewer LLC misses (`4.12M → 1.22M`) *(5M-hop sweep: 2.60×)* |
+| **32 MiB pointer-chase (`perf stat`, 10M hops)** | `93.70` vs **`85.24 ns/hop`** (**-8.46 ns/hop**) | Same run: `8,793,669` → **`1,418`** dTLB misses (**6,201×**, `64.7% → 0.01%`); LLC identical (`10.04M` vs `10.05M`) |
 
 ---
 

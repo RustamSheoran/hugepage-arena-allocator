@@ -1,3 +1,4 @@
+#include <malloc.h>
 #include <sched.h>
 #include <time.h>
 #include <x86intrin.h>
@@ -18,14 +19,17 @@
 
 namespace {
 
-using hugepage_arena::CacheLineSize;
 using hugepage_arena::FixedBlockPool;
 using hugepage_arena::MonotonicArena;
 
 constexpr std::size_t kObjectSize = 64;
 constexpr std::size_t kObjectAlign = 64;
-constexpr std::size_t kWarmupOps = 20000;
-constexpr std::size_t kSampleOps = 100000;
+constexpr std::size_t kBatchSize = 1000;
+constexpr std::size_t kBatchesPerRound = 100;  // 100,000 live allocs per round
+constexpr std::size_t kBumpRounds = 10;        // 1,000 total timed batches
+constexpr std::size_t kBumpTotalPerRound = kBatchSize * kBatchesPerRound;
+constexpr std::size_t kPoolBatches = 1000;
+constexpr std::size_t kPoolWarmupOps = 20000;
 constexpr std::size_t kPoolSlots = 4096;
 constexpr std::size_t kLiveWindow = 1024;
 constexpr std::size_t kBackingBytes = 16ULL * 1024ULL * 1024ULL;  // 16 MiB
@@ -67,9 +71,9 @@ double calibrate_cycles_per_ns() noexcept {
   return static_cast<double>(c1 - c0) / static_cast<double>(ns1 - ns0);
 }
 
-std::uint64_t percentile(const std::vector<std::uint64_t>& sorted, double p) noexcept {
+double percentile(const std::vector<double>& sorted, double p) noexcept {
   if (sorted.empty()) {
-    return 0;
+    return 0.0;
   }
   const auto idx = static_cast<std::size_t>(static_cast<double>(sorted.size() - 1) * p);
   return sorted[idx];
@@ -77,115 +81,137 @@ std::uint64_t percentile(const std::vector<std::uint64_t>& sorted, double p) noe
 
 void print_header(std::string_view title) {
   std::cout << "\n=== " << title << " ===\n";
-  std::cout << std::left << std::setw(34) << "Allocator" << std::right << std::setw(8) << "p50(c)"
-            << std::setw(9) << "p50(ns)" << std::setw(9) << "p99(c)" << std::setw(10) << "p99.9(c)"
-            << std::setw(11) << "p99.99(c)" << std::setw(10) << "max(c)" << "\n";
-  std::cout << std::string(91, '-') << "\n";
+  std::cout << std::left << std::setw(34) << "Allocator" << std::right << std::setw(10)
+            << "p50(c/op)" << std::setw(11) << "p50(ns/op)" << std::setw(10) << "p99(c/op)"
+            << std::setw(12) << "p99.9(c/op)" << std::setw(11) << "max(c/op)" << "\n";
+  std::cout << std::string(88, '-') << "\n";
 }
 
-void print_row(std::string_view name, std::vector<std::uint64_t>& samples, double cyc_per_ns) {
-  std::sort(samples.begin(), samples.end());
-  const std::uint64_t p50 = percentile(samples, 0.50);
-  const std::uint64_t p99 = percentile(samples, 0.99);
-  const std::uint64_t p999 = percentile(samples, 0.999);
-  const std::uint64_t p9999 = percentile(samples, 0.9999);
-  const std::uint64_t mx = samples.back();
-  const double p50_ns = static_cast<double>(p50) / cyc_per_ns;
+void print_row(std::string_view name, std::vector<double>& per_op_cycles, double cyc_per_ns) {
+  std::sort(per_op_cycles.begin(), per_op_cycles.end());
+  const double p50 = percentile(per_op_cycles, 0.50);
+  const double p99 = percentile(per_op_cycles, 0.99);
+  const double p999 = percentile(per_op_cycles, 0.999);
+  const double mx = per_op_cycles.back();
+  const double p50_ns = p50 / cyc_per_ns;
 
-  std::cout << std::left << std::setw(34) << name << std::right << std::setw(8) << p50
-            << std::setw(9) << std::fixed << std::setprecision(1) << p50_ns << std::setw(9) << p99
-            << std::setw(10) << p999 << std::setw(11) << p9999 << std::setw(10) << mx << "\n";
+  std::cout << std::left << std::setw(34) << name << std::right << std::fixed
+            << std::setprecision(2) << std::setw(10) << p50 << std::setw(11) << p50_ns
+            << std::setw(10) << p99 << std::setw(12) << p999 << std::setw(11) << mx << "\n";
 }
 
 void measure_timer_overhead(double cyc_per_ns) {
-  std::vector<std::uint64_t> samples(kSampleOps);
-  for (std::size_t i = 0; i < kWarmupOps; ++i) {
+  std::vector<double> samples(kPoolBatches);
+  for (std::size_t i = 0; i < 200; ++i) {
     const std::uint64_t t0 = rdtsc_start();
     const std::uint64_t t1 = rdtscp_end();
     do_not_optimize(t1 - t0);
   }
-  for (std::size_t i = 0; i < kSampleOps; ++i) {
+  for (std::size_t i = 0; i < kPoolBatches; ++i) {
     const std::uint64_t t0 = rdtsc_start();
     const std::uint64_t t1 = rdtscp_end();
-    samples[i] = t1 - t0;
+    samples[i] = static_cast<double>(t1 - t0) / static_cast<double>(kBatchSize);
   }
-  print_header("Timer overhead (rdtsc + lfence .. rdtscp + lfence)");
-  print_row("empty pair (baseline floor)", samples, cyc_per_ns);
+  print_header("Timer floor amortized over 1,000-op batch (cycles/op)");
+  print_row("empty pair / 1000 ops", samples, cyc_per_ns);
 }
 
 void bench_bump_allocators(double cyc_per_ns) {
-  print_header("Scenario A: Bump allocation (64 B, align 64, pre-allocated 16 MiB)");
+  print_header("Scenario A: Bump alloc batch avg (64 B, align 64, 100k live x 10 rounds)");
 
-  // Shared pre-faulted backing storage (ordinary 4 KiB pages via aligned_alloc).
+  // Prevent glibc from returning freed heap pages back to the OS after warmup.
+  mallopt(M_TRIM_THRESHOLD, -1);
+
   auto* raw_buf = static_cast<std::byte*>(std::aligned_alloc(4096, kBackingBytes));
   std::fill_n(raw_buf, kBackingBytes, std::byte{0});
   std::span<std::byte> backing(raw_buf, kBackingBytes);
 
-  std::vector<std::uint64_t> samples(kSampleOps);
+  std::vector<double> samples;
+  samples.reserve(kBumpRounds * kBatchesPerRound);
 
   // 1. MonotonicArena
   {
+    samples.clear();
     MonotonicArena arena(backing);
-    for (std::size_t i = 0; i < kWarmupOps; ++i) {
+    // Warmup full 100k footprint.
+    for (std::size_t i = 0; i < kBumpTotalPerRound; ++i) {
       void* p = arena.allocate(kObjectSize, kObjectAlign);
       do_not_optimize(p);
-      if (arena.remaining() < kObjectSize) {
-        arena.reset();
-      }
     }
     arena.reset();
-    for (std::size_t i = 0; i < kSampleOps; ++i) {
-      if (arena.remaining() < kObjectSize) {
-        arena.reset();
+
+    for (std::size_t round = 0; round < kBumpRounds; ++round) {
+      for (std::size_t b = 0; b < kBatchesPerRound; ++b) {
+        const std::uint64_t t0 = rdtsc_start();
+        for (std::size_t i = 0; i < kBatchSize; ++i) {
+          void* p = arena.allocate(kObjectSize, kObjectAlign);
+          do_not_optimize(p);
+        }
+        const std::uint64_t t1 = rdtscp_end();
+        samples.push_back(static_cast<double>(t1 - t0) / static_cast<double>(kBatchSize));
       }
-      const std::uint64_t t0 = rdtsc_start();
-      void* p = arena.allocate(kObjectSize, kObjectAlign);
-      const std::uint64_t t1 = rdtscp_end();
-      do_not_optimize(p);
-      samples[i] = t1 - t0;
+      arena.reset();
     }
     print_row("MonotonicArena::allocate", samples, cyc_per_ns);
   }
 
-  // 2. std::pmr::monotonic_buffer_resource (same backing buffer, null upstream).
+  // 2. std::pmr::monotonic_buffer_resource (same prefaulted buffer, null upstream).
   {
-    std::pmr::monotonic_buffer_resource mr(raw_buf, kBackingBytes,
-                                           std::pmr::null_memory_resource());
-    for (std::size_t i = 0; i < kWarmupOps; ++i) {
-      void* p = mr.allocate(kObjectSize, kObjectAlign);
-      do_not_optimize(p);
+    samples.clear();
+    {
+      std::pmr::monotonic_buffer_resource warm(raw_buf, kBackingBytes,
+                                               std::pmr::null_memory_resource());
+      for (std::size_t i = 0; i < kBumpTotalPerRound; ++i) {
+        void* p = warm.allocate(kObjectSize, kObjectAlign);
+        do_not_optimize(p);
+      }
     }
-    mr.release();
-    std::pmr::monotonic_buffer_resource mr_timed(raw_buf, kBackingBytes,
-                                                 std::pmr::null_memory_resource());
-    for (std::size_t i = 0; i < kSampleOps; ++i) {
-      const std::uint64_t t0 = rdtsc_start();
-      void* p = mr_timed.allocate(kObjectSize, kObjectAlign);
-      const std::uint64_t t1 = rdtscp_end();
-      do_not_optimize(p);
-      samples[i] = t1 - t0;
+
+    for (std::size_t round = 0; round < kBumpRounds; ++round) {
+      std::pmr::monotonic_buffer_resource mr(raw_buf, kBackingBytes,
+                                             std::pmr::null_memory_resource());
+      for (std::size_t b = 0; b < kBatchesPerRound; ++b) {
+        const std::uint64_t t0 = rdtsc_start();
+        for (std::size_t i = 0; i < kBatchSize; ++i) {
+          void* p = mr.allocate(kObjectSize, kObjectAlign);
+          do_not_optimize(p);
+        }
+        const std::uint64_t t1 = rdtscp_end();
+        samples.push_back(static_cast<double>(t1 - t0) / static_cast<double>(kBatchSize));
+      }
     }
     print_row("std::pmr::monotonic_buffer", samples, cyc_per_ns);
   }
 
-  // 3. malloc (freed outside timing loop so we isolate allocation cost).
+  // 3. std::malloc(64) — warmed with all 100k live allocations touched & freed
+  //    with M_TRIM_THRESHOLD=-1 so glibc retains the prefaulted heap pages.
   {
-    std::vector<void*> ptrs(kSampleOps, nullptr);
-    for (std::size_t i = 0; i < kWarmupOps; ++i) {
+    samples.clear();
+    std::vector<void*> ptrs(kBumpTotalPerRound, nullptr);
+    for (std::size_t i = 0; i < kBumpTotalPerRound; ++i) {
       void* p = std::malloc(kObjectSize);
-      do_not_optimize(p);
-      std::free(p);
-    }
-    for (std::size_t i = 0; i < kSampleOps; ++i) {
-      const std::uint64_t t0 = rdtsc_start();
-      void* p = std::malloc(kObjectSize);
-      const std::uint64_t t1 = rdtscp_end();
-      do_not_optimize(p);
+      *static_cast<volatile std::byte*>(p) = std::byte{0};
       ptrs[i] = p;
-      samples[i] = t1 - t0;
     }
     for (void* p : ptrs) {
       std::free(p);
+    }
+
+    for (std::size_t round = 0; round < kBumpRounds; ++round) {
+      std::size_t out = 0;
+      for (std::size_t b = 0; b < kBatchesPerRound; ++b) {
+        const std::uint64_t t0 = rdtsc_start();
+        for (std::size_t i = 0; i < kBatchSize; ++i) {
+          void* p = std::malloc(kObjectSize);
+          ptrs[out++] = p;
+          do_not_optimize(p);
+        }
+        const std::uint64_t t1 = rdtscp_end();
+        samples.push_back(static_cast<double>(t1 - t0) / static_cast<double>(kBatchSize));
+      }
+      for (void* p : ptrs) {
+        std::free(p);
+      }
     }
     print_row("std::malloc(64) [alloc only]", samples, cyc_per_ns);
   }
@@ -194,14 +220,14 @@ void bench_bump_allocators(double cyc_per_ns) {
 }
 
 void bench_pool_churn(double cyc_per_ns) {
-  print_header("Scenario B: Fixed-size alloc+free churn (64 B, 1024 live window)");
+  print_header("Scenario B: Pool free+alloc batch avg (64 B, 1024 live, 1000x1000)");
 
   constexpr std::size_t kPoolBytes = kPoolSlots * kObjectSize;
   auto* raw_buf = static_cast<std::byte*>(std::aligned_alloc(4096, kPoolBytes));
   std::fill_n(raw_buf, kPoolBytes, std::byte{0});
   std::span<std::byte> backing(raw_buf, kPoolBytes);
 
-  std::vector<std::uint64_t> samples(kSampleOps);
+  std::vector<double> samples(kPoolBatches);
 
   // 1. FixedBlockPool (index API)
   {
@@ -210,21 +236,24 @@ void bench_pool_churn(double cyc_per_ns) {
     for (std::size_t i = 0; i < kLiveWindow; ++i) {
       live[i] = pool.allocate_index();
     }
-    for (std::size_t i = 0; i < kWarmupOps; ++i) {
+    for (std::size_t i = 0; i < kPoolWarmupOps; ++i) {
       const std::size_t slot = i % kLiveWindow;
       pool.deallocate_index(live[slot]);
       live[slot] = pool.allocate_index();
       do_not_optimize(live[slot]);
     }
-    for (std::size_t i = 0; i < kSampleOps; ++i) {
-      const std::size_t slot = i % kLiveWindow;
+    std::size_t cursor = 0;
+    for (std::size_t b = 0; b < kPoolBatches; ++b) {
       const std::uint64_t t0 = rdtsc_start();
-      pool.deallocate_index(live[slot]);
-      const std::uint32_t idx = pool.allocate_index();
+      for (std::size_t i = 0; i < kBatchSize; ++i) {
+        const std::size_t slot = cursor++ % kLiveWindow;
+        pool.deallocate_index(live[slot]);
+        const std::uint32_t idx = pool.allocate_index();
+        live[slot] = idx;
+        do_not_optimize(idx);
+      }
       const std::uint64_t t1 = rdtscp_end();
-      live[slot] = idx;
-      do_not_optimize(idx);
-      samples[i] = t1 - t0;
+      samples[b] = static_cast<double>(t1 - t0) / static_cast<double>(kBatchSize);
     }
     print_row("FixedBlockPool (index free+alloc)", samples, cyc_per_ns);
   }
@@ -236,21 +265,24 @@ void bench_pool_churn(double cyc_per_ns) {
     for (std::size_t i = 0; i < kLiveWindow; ++i) {
       live[i] = pool.allocate();
     }
-    for (std::size_t i = 0; i < kWarmupOps; ++i) {
+    for (std::size_t i = 0; i < kPoolWarmupOps; ++i) {
       const std::size_t slot = i % kLiveWindow;
       pool.deallocate(live[slot]);
       live[slot] = pool.allocate();
       do_not_optimize(live[slot]);
     }
-    for (std::size_t i = 0; i < kSampleOps; ++i) {
-      const std::size_t slot = i % kLiveWindow;
+    std::size_t cursor = 0;
+    for (std::size_t b = 0; b < kPoolBatches; ++b) {
       const std::uint64_t t0 = rdtsc_start();
-      pool.deallocate(live[slot]);
-      void* p = pool.allocate();
+      for (std::size_t i = 0; i < kBatchSize; ++i) {
+        const std::size_t slot = cursor++ % kLiveWindow;
+        pool.deallocate(live[slot]);
+        void* p = pool.allocate();
+        live[slot] = p;
+        do_not_optimize(p);
+      }
       const std::uint64_t t1 = rdtscp_end();
-      live[slot] = p;
-      do_not_optimize(p);
-      samples[i] = t1 - t0;
+      samples[b] = static_cast<double>(t1 - t0) / static_cast<double>(kBatchSize);
     }
     print_row("FixedBlockPool (ptr free+alloc)", samples, cyc_per_ns);
   }
@@ -264,21 +296,24 @@ void bench_pool_churn(double cyc_per_ns) {
     for (std::size_t i = 0; i < kLiveWindow; ++i) {
       live[i] = pool.allocate(kObjectSize, kObjectAlign);
     }
-    for (std::size_t i = 0; i < kWarmupOps; ++i) {
+    for (std::size_t i = 0; i < kPoolWarmupOps; ++i) {
       const std::size_t slot = i % kLiveWindow;
       pool.deallocate(live[slot], kObjectSize, kObjectAlign);
       live[slot] = pool.allocate(kObjectSize, kObjectAlign);
       do_not_optimize(live[slot]);
     }
-    for (std::size_t i = 0; i < kSampleOps; ++i) {
-      const std::size_t slot = i % kLiveWindow;
+    std::size_t cursor = 0;
+    for (std::size_t b = 0; b < kPoolBatches; ++b) {
       const std::uint64_t t0 = rdtsc_start();
-      pool.deallocate(live[slot], kObjectSize, kObjectAlign);
-      void* p = pool.allocate(kObjectSize, kObjectAlign);
+      for (std::size_t i = 0; i < kBatchSize; ++i) {
+        const std::size_t slot = cursor++ % kLiveWindow;
+        pool.deallocate(live[slot], kObjectSize, kObjectAlign);
+        void* p = pool.allocate(kObjectSize, kObjectAlign);
+        live[slot] = p;
+        do_not_optimize(p);
+      }
       const std::uint64_t t1 = rdtscp_end();
-      live[slot] = p;
-      do_not_optimize(p);
-      samples[i] = t1 - t0;
+      samples[b] = static_cast<double>(t1 - t0) / static_cast<double>(kBatchSize);
     }
     for (void* p : live) {
       pool.deallocate(p, kObjectSize, kObjectAlign);
@@ -292,75 +327,29 @@ void bench_pool_churn(double cyc_per_ns) {
     for (std::size_t i = 0; i < kLiveWindow; ++i) {
       live[i] = std::malloc(kObjectSize);
     }
-    for (std::size_t i = 0; i < kWarmupOps; ++i) {
+    for (std::size_t i = 0; i < kPoolWarmupOps; ++i) {
       const std::size_t slot = i % kLiveWindow;
       std::free(live[slot]);
       live[slot] = std::malloc(kObjectSize);
       do_not_optimize(live[slot]);
     }
-    for (std::size_t i = 0; i < kSampleOps; ++i) {
-      const std::size_t slot = i % kLiveWindow;
+    std::size_t cursor = 0;
+    for (std::size_t b = 0; b < kPoolBatches; ++b) {
       const std::uint64_t t0 = rdtsc_start();
-      std::free(live[slot]);
-      void* p = std::malloc(kObjectSize);
+      for (std::size_t i = 0; i < kBatchSize; ++i) {
+        const std::size_t slot = cursor++ % kLiveWindow;
+        std::free(live[slot]);
+        void* p = std::malloc(kObjectSize);
+        live[slot] = p;
+        do_not_optimize(p);
+      }
       const std::uint64_t t1 = rdtscp_end();
-      live[slot] = p;
-      do_not_optimize(p);
-      samples[i] = t1 - t0;
+      samples[b] = static_cast<double>(t1 - t0) / static_cast<double>(kBatchSize);
     }
     for (void* p : live) {
       std::free(p);
     }
     print_row("std::free + std::malloc(64)", samples, cyc_per_ns);
-  }
-
-  std::free(raw_buf);
-}
-
-void bench_cache_cold(double cyc_per_ns) {
-  print_header("Scenario C: Cache-cold single alloc (clflush allocator line first)");
-
-  constexpr std::size_t kColdOps = 20000;
-  auto* raw_buf = static_cast<std::byte*>(std::aligned_alloc(4096, kBackingBytes));
-  std::fill_n(raw_buf, kBackingBytes, std::byte{0});
-  std::span<std::byte> backing(raw_buf, kBackingBytes);
-
-  std::vector<std::uint64_t> samples(kColdOps);
-
-  // MonotonicArena cold
-  {
-    MonotonicArena arena(backing);
-    for (std::size_t i = 0; i < kColdOps; ++i) {
-      if (arena.remaining() < kObjectSize) {
-        arena.reset();
-      }
-      _mm_clflush(&arena);
-      _mm_mfence();
-      const std::uint64_t t0 = rdtsc_start();
-      void* p = arena.allocate(kObjectSize, CacheLineSize);
-      const std::uint64_t t1 = rdtscp_end();
-      do_not_optimize(p);
-      samples[i] = t1 - t0;
-    }
-    print_row("MonotonicArena (cold)", samples, cyc_per_ns);
-  }
-
-  // FixedBlockPool cold
-  {
-    FixedBlockPool pool(backing, kObjectSize, CacheLineSize);
-    for (std::size_t i = 0; i < kColdOps; ++i) {
-      if (pool.available() == 0) {
-        pool.reset();
-      }
-      _mm_clflush(&pool);
-      _mm_mfence();
-      const std::uint64_t t0 = rdtsc_start();
-      void* p = pool.allocate();
-      const std::uint64_t t1 = rdtscp_end();
-      do_not_optimize(p);
-      samples[i] = t1 - t0;
-    }
-    print_row("FixedBlockPool (cold)", samples, cyc_per_ns);
   }
 
   std::free(raw_buf);
@@ -373,11 +362,10 @@ int main() {
   const double cyc_per_ns = calibrate_cycles_per_ns();
   std::cout << "Calibrated TSC rate: " << std::fixed << std::setprecision(3) << cyc_per_ns
             << " cycles/ns (" << (cyc_per_ns * 1000.0) << " MHz)\n";
-  std::cout << "NOTE: reported cycles INCLUDE the empty timer floor printed below.\n";
+  std::cout << "NOTE: percentiles are per-op averages of 1,000-op batches (not single calls).\n";
 
   measure_timer_overhead(cyc_per_ns);
   bench_bump_allocators(cyc_per_ns);
   bench_pool_churn(cyc_per_ns);
-  bench_cache_cold(cyc_per_ns);
   return 0;
 }

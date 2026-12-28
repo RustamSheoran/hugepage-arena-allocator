@@ -189,7 +189,7 @@ hugepage-arena-allocator/
 | **3** | `FixedBlockPool` | Clean across Debug, Release (`-O3 -DNDEBUG`), and `-fno-exceptions`; 8/8 tests incl. `fork()` abort checks and exception rollback |
 | **4** | Integration | 4/4 tests on real 2048 KiB HugeTLB (shared sliced, separate arenas, 1,000-cycle sim, exhaustion/recovery) |
 | **5** | Hardening | Zero warnings (`-Wsign-conversion` everywhere), ASan+UBSan clean; documented ASan 1:8 shadow-memory faults (`none=65 touch=63 zero=0`) |
-| **6** | Benchmarking | `MonotonicArena` ~51 c timer floor, `FixedBlockPool` 54 c (vs 72 c `malloc`, 192 c `pmr`), **2.60×** at 4 MiB, **6,201×** fewer dTLB misses at 32 MiB |
+| **6** | Benchmarking | `MonotonicArena` `1.58 c/op` (vs `45.07 c/op` prefaulted `malloc`), `FixedBlockPool` `6.61 c/op` ptr / `13.63 c/op` index (vs `22.67 c/op` `malloc`/`free`, `130.06 c/op` `pmr`), **2.14×** on 4 MiB `perf stat` (`2.60×` sweep), **6,201×** fewer dTLB misses at 32 MiB |
 
 ---
 

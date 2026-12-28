@@ -178,11 +178,13 @@ class FixedBlockPool {
   }
 
   // Typed object-lifetime helpers layered over the raw pool.
-  // Requires `sizeof(T) <= block_size()` and `alignof(T) <= block_alignment()`.
+  // Returns `nullptr` (without allocating) if `sizeof(T) > block_size()` or
+  // `alignof(T) > block_alignment()` in both Debug and Release builds.
   template <typename T, typename... Args>
   [[nodiscard]] T* create(Args&&... args) noexcept(std::is_nothrow_constructible_v<T, Args...>) {
-    assert(sizeof(T) <= block_size_ && "create<T>: T exceeds pool block_size");
-    assert(alignof(T) <= block_alignment_ && "create<T>: T exceeds pool block_alignment");
+    if (sizeof(T) > block_size_ || alignof(T) > block_alignment_) {
+      return nullptr;
+    }
 
     const std::uint32_t idx = allocate_index();
     if (idx == InvalidIndex) {

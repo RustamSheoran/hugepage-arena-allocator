@@ -92,7 +92,7 @@ const std::size_t stride = min_size + stride_pad;
 ## 7. Typed Object Helpers — `create<T>` & `destroy` (Lines 181–212)
 
 - `create<T>(Args&&...)`:
-  - Checks `sizeof(T) <= block_size_` and `alignof(T) <= block_alignment_` in Debug.
+  - Returns `nullptr` (without allocating) if `sizeof(T) > block_size_` or `alignof(T) > block_alignment_` in both Debug and Release builds.
   - Uses C++20 `std::construct_at` for placement construction.
   - Propagates `noexcept(std::is_nothrow_constructible_v<T, Args...>)`.
   - Guarded with `#if defined(__cpp_exceptions)`: if `T`'s constructor throws, returns `idx` to the pool before rethrowing (no leaked slot) while staying 100% compatible with `-fno-exceptions`.

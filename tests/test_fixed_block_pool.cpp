@@ -252,6 +252,14 @@ struct Tracked {
   ~Tracked() { --live_count; }
 };
 
+struct Oversized {
+  std::byte data[128]{};
+};
+
+struct alignas(64) OverAligned {
+  std::uint64_t x = 0;
+};
+
 struct MaybeThrow {
   int x = 0;
   explicit MaybeThrow(bool should_throw) : x(42) {
@@ -287,6 +295,28 @@ bool test_typed_create_and_destroy() {
   }
   CHECK(Tracked::live_count == 0);
   CHECK(pool.used() == 0);
+
+  // Oversized and over-aligned types must return nullptr in both Debug and
+  // Release builds without consuming a slot.
+  alignas(64) std::array<std::byte, 256> check_buf{};
+  FixedBlockPool check_pool(check_buf, 64, 16);
+  CHECK(check_pool.block_size() == 64);
+  CHECK(check_pool.block_alignment() == 16);
+  CHECK(check_pool.create<Oversized>() == nullptr);
+  CHECK(check_pool.used() == 0);
+  CHECK(check_pool.create<OverAligned>() == nullptr);
+  CHECK(check_pool.used() == 0);
+
+  // Allocate one valid slot and confirm rejected calls still leave used() unchanged.
+  Tracked* live = check_pool.create<Tracked>(1, 2);
+  CHECK(live != nullptr);
+  CHECK(check_pool.used() == 1);
+  CHECK(check_pool.create<Oversized>() == nullptr);
+  CHECK(check_pool.used() == 1);
+  CHECK(check_pool.create<OverAligned>() == nullptr);
+  CHECK(check_pool.used() == 1);
+  check_pool.destroy(live);
+  CHECK(check_pool.used() == 0);
 
 #if defined(__cpp_exceptions)
   alignas(16) std::array<std::byte, 64> exc_buf{};
