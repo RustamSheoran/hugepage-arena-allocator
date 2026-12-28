@@ -1,5 +1,6 @@
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <iostream>
 #include <span>
 
@@ -60,6 +61,64 @@ bool test_invalid_alignments() {
   return true;
 }
 
+bool test_alignments_and_non_overlap() {
+  alignas(4096) std::array<std::byte, 16384> buf{};
+  MonotonicArena arena(buf);
+
+  constexpr std::size_t kAlignments[] = {1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 4096};
+  struct Allocation {
+    std::byte* ptr;
+    std::size_t size;
+    std::byte tag;
+  };
+  std::array<Allocation, std::size(kAlignments)> allocs{};
+
+  std::uintptr_t prev_end = 0;
+  for (std::size_t i = 0; i < std::size(kAlignments); ++i) {
+    const std::size_t align = kAlignments[i];
+    const std::size_t size = 7 + i * 3;
+    auto* ptr = static_cast<std::byte*>(arena.allocate(size, align));
+    CHECK(ptr != nullptr);
+
+    const auto addr = reinterpret_cast<std::uintptr_t>(ptr);
+    CHECK(addr % align == 0);
+    CHECK(addr >= prev_end);
+    prev_end = addr + size;
+
+    const auto tag = static_cast<std::byte>(0x20 + i);
+    for (std::size_t j = 0; j < size; ++j) {
+      ptr[j] = tag;
+    }
+    allocs[i] = {ptr, size, tag};
+  }
+
+  // Confirm no later allocation overwrote an earlier one.
+  for (const Allocation& a : allocs) {
+    for (std::size_t j = 0; j < a.size; ++j) {
+      CHECK(a.ptr[j] == a.tag);
+    }
+  }
+
+  return true;
+}
+
+bool test_misaligned_base() {
+  alignas(128) std::array<std::byte, 512> buf{};
+  std::span<std::byte> misaligned(buf.data() + 3, buf.size() - 3);
+  MonotonicArena arena(misaligned);
+
+  void* p64 = arena.allocate(16, 64);
+  CHECK(p64 != nullptr);
+  CHECK(reinterpret_cast<std::uintptr_t>(p64) % 64 == 0);
+  CHECK(arena.used() == 61 + 16);
+
+  void* p128 = arena.allocate(32, 128);
+  CHECK(p128 != nullptr);
+  CHECK(reinterpret_cast<std::uintptr_t>(p128) % 128 == 0);
+
+  return true;
+}
+
 struct TestCase {
   const char* name;
   bool (*fn)();
@@ -71,6 +130,8 @@ int main() {
   constexpr TestCase kTests[] = {
       {"zero_size_and_empty_arena", test_zero_size_and_empty_arena},
       {"invalid_alignments", test_invalid_alignments},
+      {"alignments_and_non_overlap", test_alignments_and_non_overlap},
+      {"misaligned_base", test_misaligned_base},
   };
 
   std::size_t passed = 0;
@@ -85,7 +146,6 @@ int main() {
     }
   }
 
-  std::cout << "\nSummary: " << passed << " passed, " << failures
-            << " failed\n";
+  std::cout << "\nSummary: " << passed << " passed, " << failures << " failed\n";
   return failures == 0 ? 0 : 1;
 }
