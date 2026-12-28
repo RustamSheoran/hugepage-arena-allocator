@@ -86,6 +86,82 @@ bool test_stride_rounding_and_misaligned_base() {
   return true;
 }
 
+bool test_lazy_sequential_and_lifo_reuse() {
+  alignas(64) std::array<std::byte, 512> buf{};
+  FixedBlockPool pool(buf, 64, 64);
+  CHECK(pool.capacity() == 8);
+
+  // Lazy high-water mark hands out 0, 1, 2, 3 sequentially.
+  CHECK(pool.allocate_index() == 0);
+  CHECK(pool.allocate_index() == 1);
+  CHECK(pool.allocate_index() == 2);
+  CHECK(pool.allocate_index() == 3);
+  CHECK(pool.used() == 4);
+  CHECK(pool.available() == 4);
+
+  // Free 1 then 3 -> LIFO order must pop 3 first, then 1.
+  pool.deallocate_index(1);
+  pool.deallocate_index(3);
+  CHECK(pool.used() == 2);
+  CHECK(pool.available() == 6);
+
+  CHECK(pool.allocate_index() == 3);
+  CHECK(pool.allocate_index() == 1);
+  CHECK(pool.used() == 4);
+
+  // Free list is now empty -> resumes sequential bump at 4.
+  CHECK(pool.allocate_index() == 4);
+  CHECK(pool.used() == 5);
+
+  return true;
+}
+
+bool test_exhaustion_and_recovery() {
+  alignas(64) std::array<std::byte, 256> buf{};
+  FixedBlockPool pool(buf, 32, 32);
+  CHECK(pool.capacity() == 8);
+
+  // Fill pool completely and stamp each live slot with its own tag byte.
+  for (std::uint32_t i = 0; i < pool.capacity(); ++i) {
+    const std::uint32_t idx = pool.allocate_index();
+    CHECK(idx == i);
+    std::byte* slot = pool.at(idx);
+    const auto tag = static_cast<std::byte>(0xA0 + i);
+    for (std::size_t b = 0; b < pool.block_size(); ++b) {
+      slot[b] = tag;
+    }
+  }
+
+  CHECK(pool.used() == pool.capacity());
+  CHECK(pool.available() == 0);
+  CHECK(pool.allocate_index() == FixedBlockPool::InvalidIndex);
+  CHECK(pool.allocate() == nullptr);
+
+  // Free two interior slots and verify live neighbors stay untouched.
+  pool.deallocate_index(2);
+  pool.deallocate_index(5);
+  CHECK(pool.available() == 2);
+  CHECK(pool.used() == pool.capacity() - 2);
+
+  for (std::uint32_t i = 0; i < pool.capacity(); ++i) {
+    if (i == 2 || i == 5) {
+      continue;
+    }
+    const std::byte* slot = pool.at(i);
+    const auto tag = static_cast<std::byte>(0xA0 + i);
+    for (std::size_t b = 0; b < pool.block_size(); ++b) {
+      CHECK(slot[b] == tag);
+    }
+  }
+
+  CHECK(pool.allocate_index() == 5);
+  CHECK(pool.allocate_index() == 2);
+  CHECK(pool.allocate_index() == FixedBlockPool::InvalidIndex);
+  CHECK(pool.available() == 0);
+
+  return true;
+}
+
 struct TestCase {
   const char* name;
   bool (*fn)();
@@ -97,6 +173,8 @@ int main() {
   constexpr TestCase kTests[] = {
       {"empty_and_invalid_config", test_empty_and_invalid_config},
       {"stride_rounding_and_misaligned_base", test_stride_rounding_and_misaligned_base},
+      {"lazy_sequential_and_lifo_reuse", test_lazy_sequential_and_lifo_reuse},
+      {"exhaustion_and_recovery", test_exhaustion_and_recovery},
   };
 
   std::size_t passed = 0;
