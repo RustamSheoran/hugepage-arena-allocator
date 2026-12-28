@@ -1,18 +1,25 @@
+#include <sys/resource.h>
 #include <unistd.h>
 
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
+#include <fstream>
 #include <iostream>
+#include <sstream>
+#include <string>
 #include <utility>
 
 #include "hugepage_arena/hugepage_arena.hpp"
+
+enum class TestStatus { Pass, Fail, Skip };
 
 #define CHECK(expr)                                                           \
   do {                                                                        \
     if (!(expr)) {                                                            \
       std::cerr << "FAIL " << __FILE__ << ":" << __LINE__ << ": " #expr "\n"; \
-      return false;                                                           \
+      return TestStatus::Fail;                                                \
     }                                                                         \
   } while (false)
 
@@ -22,8 +29,52 @@ using hugepage_arena::ArenaErrorCode;
 using hugepage_arena::DefaultHugePageSize;
 using hugepage_arena::FallbackPolicy;
 using hugepage_arena::HugePageArena;
+using hugepage_arena::PrefaultPolicy;
 
-bool test_invalid_inputs() {
+bool parse_vma_range(const std::string& line, std::uintptr_t& start, std::uintptr_t& end) {
+  char* dash = nullptr;
+  const unsigned long long s = std::strtoull(line.c_str(), &dash, 16);
+  if (dash == line.c_str() || dash == nullptr || *dash != '-') {
+    return false;
+  }
+
+  char* after_end = nullptr;
+  const unsigned long long e = std::strtoull(dash + 1, &after_end, 16);
+  if (after_end == dash + 1 || after_end == nullptr || *after_end != ' ') {
+    return false;
+  }
+
+  start = static_cast<std::uintptr_t>(s);
+  end = static_cast<std::uintptr_t>(e);
+  return true;
+}
+
+bool line_has_token(const std::string& line, const std::string& token) {
+  std::istringstream iss(line);
+  std::string word;
+  while (iss >> word) {
+    if (word == token) {
+      return true;
+    }
+  }
+  return false;
+}
+
+long measure_touch_minor_faults(std::span<std::byte> mem, std::size_t page_size) {
+  rusage before{};
+  rusage after{};
+  getrusage(RUSAGE_SELF, &before);
+
+  volatile std::byte* p = mem.data();
+  for (std::size_t offset = 0; offset < mem.size(); offset += page_size) {
+    p[offset] = std::byte{1};
+  }
+
+  getrusage(RUSAGE_SELF, &after);
+  return after.ru_minflt - before.ru_minflt;
+}
+
+TestStatus test_invalid_inputs() {
   auto zero_size = HugePageArena::create({.size_bytes = 0});
   CHECK(!zero_size);
   CHECK(!zero_size.arena);
@@ -64,10 +115,10 @@ bool test_invalid_inputs() {
   CHECK(!unsupported_page);
   CHECK(unsupported_page.error.code == ArenaErrorCode::UnsupportedHugePageSize);
 
-  return true;
+  return TestStatus::Pass;
 }
 
-bool test_unsupported_size_fails_even_with_fallback() {
+TestStatus test_unsupported_size_fails_even_with_fallback() {
   auto result = HugePageArena::create({
       .size_bytes = 64ULL * 1024ULL,
       .huge_page_size = 64ULL * 1024ULL,
@@ -77,28 +128,27 @@ bool test_unsupported_size_fails_even_with_fallback() {
   CHECK(!result.arena);
   CHECK(result.error.code == ArenaErrorCode::UnsupportedHugePageSize);
 
-  return true;
+  return TestStatus::Pass;
 }
 
-bool test_strict_hugetlb_fails_when_unavailable() {
+TestStatus test_strict_hugetlb_fails_when_unavailable() {
   auto result = HugePageArena::create({
       .size_bytes = DefaultHugePageSize,
       .huge_page_size = DefaultHugePageSize,
       .fallback = FallbackPolicy::StrictHugeTLB,
   });
   if (result) {
-    std::cout << "[SKIP] strict_hugetlb_fails_when_unavailable (huge pages are available)\n";
-    return true;
+    return TestStatus::Skip;
   }
 
   CHECK(!result.arena);
   CHECK(result.error.code == ArenaErrorCode::MappingFailed);
   CHECK(result.error.sys_errno == ENOMEM);
 
-  return true;
+  return TestStatus::Pass;
 }
 
-bool test_explicit_fallback() {
+TestStatus test_explicit_fallback() {
   auto result = HugePageArena::create({
       .size_bytes = DefaultHugePageSize,
       .huge_page_size = DefaultHugePageSize,
@@ -128,10 +178,10 @@ bool test_explicit_fallback() {
   }
   CHECK(mem.back() == std::byte{0xA5});
 
-  return true;
+  return TestStatus::Pass;
 }
 
-bool test_base_pointer_alignment() {
+TestStatus test_base_pointer_alignment() {
   auto result = HugePageArena::create({
       .size_bytes = DefaultHugePageSize,
       .huge_page_size = DefaultHugePageSize,
@@ -144,10 +194,10 @@ bool test_base_pointer_alignment() {
   CHECK(addr != 0);
   CHECK(addr % result.arena.page_size() == 0);
 
-  return true;
+  return TestStatus::Pass;
 }
 
-bool test_move_construct_and_assign() {
+TestStatus test_move_construct_and_assign() {
   auto res_a = HugePageArena::create({
       .size_bytes = DefaultHugePageSize,
       .huge_page_size = DefaultHugePageSize,
@@ -206,10 +256,10 @@ bool test_move_construct_and_assign() {
   CHECK(c.page_size() == 0);
   CHECK(!c.is_huge_page());
 
-  return true;
+  return TestStatus::Pass;
 }
 
-bool test_self_move() {
+TestStatus test_self_move() {
   auto result = HugePageArena::create({
       .size_bytes = DefaultHugePageSize,
       .huge_page_size = DefaultHugePageSize,
@@ -235,10 +285,10 @@ bool test_self_move() {
   CHECK(arena.is_huge_page() == is_huge);
   CHECK(arena.data()[0] == std::byte{0x5A});
 
-  return true;
+  return TestStatus::Pass;
 }
 
-bool test_repeated_create_destroy() {
+TestStatus test_repeated_create_destroy() {
   constexpr int kIterations = 1000;
   for (int i = 0; i < kIterations; ++i) {
     auto result = HugePageArena::create({
@@ -257,12 +307,122 @@ bool test_repeated_create_destroy() {
     CHECK(mem.back() == tag);
   }
 
-  return true;
+  return TestStatus::Pass;
+}
+
+TestStatus test_prefault_policies() {
+  // 2 MiB on 4 KiB fallback = 512 regular pages.
+  auto lazy = HugePageArena::create({
+      .size_bytes = DefaultHugePageSize,
+      .huge_page_size = DefaultHugePageSize,
+      .fallback = FallbackPolicy::FallbackToRegularPages,
+      .prefault = PrefaultPolicy::None,
+  });
+  CHECK(lazy && lazy.arena);
+  const long faults_none = measure_touch_minor_faults(lazy.arena.bytes(), lazy.arena.page_size());
+
+  auto touched = HugePageArena::create({
+      .size_bytes = DefaultHugePageSize,
+      .huge_page_size = DefaultHugePageSize,
+      .fallback = FallbackPolicy::FallbackToRegularPages,
+      .prefault = PrefaultPolicy::TouchPages,
+  });
+  CHECK(touched && touched.arena);
+  const long faults_touch =
+      measure_touch_minor_faults(touched.arena.bytes(), touched.arena.page_size());
+
+  auto zeroed = HugePageArena::create({
+      .size_bytes = DefaultHugePageSize,
+      .huge_page_size = DefaultHugePageSize,
+      .fallback = FallbackPolicy::FallbackToRegularPages,
+      .prefault = PrefaultPolicy::ZeroFill,
+  });
+  CHECK(zeroed && zeroed.arena);
+  const long faults_zero =
+      measure_touch_minor_faults(zeroed.arena.bytes(), zeroed.arena.page_size());
+
+  // Confirm ZeroFill left all other bytes zeroed.
+  for (std::size_t i = 1; i < zeroed.arena.size(); ++i) {
+    if (i % zeroed.arena.page_size() != 0) {
+      CHECK(zeroed.arena.data()[i] == std::byte{0});
+    }
+  }
+
+  std::cout << "       minor faults (2 MiB / 4 KiB): none=" << faults_none
+            << " touch=" << faults_touch << " zero=" << faults_zero << "\n";
+
+  CHECK(faults_none >= 400);
+  CHECK(faults_touch <= 4);
+  CHECK(faults_zero <= 4);
+
+  return TestStatus::Pass;
+}
+
+TestStatus test_real_hugetlb_smaps() {
+  auto result = HugePageArena::create({
+      .size_bytes = DefaultHugePageSize,
+      .huge_page_size = DefaultHugePageSize,
+      .fallback = FallbackPolicy::StrictHugeTLB,
+      .prefault = PrefaultPolicy::TouchPages,
+  });
+  if (!result && result.error.code == ArenaErrorCode::MappingFailed &&
+      result.error.sys_errno == ENOMEM) {
+    std::cout << "       (reserve pages with: sudo sysctl vm.nr_hugepages=4)\n";
+    return TestStatus::Skip;
+  }
+
+  CHECK(result && result.arena);
+  const auto& arena = result.arena;
+  CHECK(arena.is_huge_page());
+  CHECK(arena.page_size() == DefaultHugePageSize);
+
+  const auto target = reinterpret_cast<std::uintptr_t>(arena.data());
+  CHECK(target % DefaultHugePageSize == 0);
+
+  std::ifstream smaps("/proc/self/smaps");
+  CHECK(smaps.is_open());
+
+  bool in_target_vma = false;
+  bool found_vma = false;
+  bool found_page_size = false;
+  bool found_ht_flag = false;
+
+  std::string line;
+  while (std::getline(smaps, line)) {
+    std::uintptr_t start = 0;
+    std::uintptr_t end = 0;
+    if (parse_vma_range(line, start, end)) {
+      if (in_target_vma) {
+        break;
+      }
+      if (start <= target && target < end) {
+        in_target_vma = true;
+        found_vma = true;
+      }
+      continue;
+    }
+
+    if (!in_target_vma) {
+      continue;
+    }
+
+    if (line.rfind("KernelPageSize:", 0) == 0 && line.find("2048 kB") != std::string::npos) {
+      found_page_size = true;
+    } else if (line.rfind("VmFlags:", 0) == 0 && line_has_token(line, "ht")) {
+      found_ht_flag = true;
+    }
+  }
+
+  CHECK(found_vma);
+  CHECK(found_page_size);
+  CHECK(found_ht_flag);
+
+  return TestStatus::Pass;
 }
 
 struct TestCase {
   const char* name;
-  bool (*fn)();
+  TestStatus (*fn)();
 };
 
 }  // namespace
@@ -277,17 +437,26 @@ int main() {
       {"move_construct_and_assign", test_move_construct_and_assign},
       {"self_move", test_self_move},
       {"repeated_create_destroy", test_repeated_create_destroy},
+      {"prefault_policies", test_prefault_policies},
+      {"real_hugetlb_smaps", test_real_hugetlb_smaps},
   };
 
   int failures = 0;
+  int skipped = 0;
   for (const TestCase& test : kTests) {
-    if (test.fn()) {
+    const TestStatus status = test.fn();
+    if (status == TestStatus::Pass) {
       std::cout << "[PASS] " << test.name << "\n";
+    } else if (status == TestStatus::Skip) {
+      std::cout << "[SKIP] " << test.name << "\n";
+      ++skipped;
     } else {
       std::cout << "[FAIL] " << test.name << "\n";
       ++failures;
     }
   }
 
+  std::cout << "\nSummary: " << (std::size(kTests) - failures - skipped) << " passed, " << skipped
+            << " skipped, " << failures << " failed\n";
   return failures == 0 ? 0 : 1;
 }

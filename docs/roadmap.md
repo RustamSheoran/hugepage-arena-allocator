@@ -21,13 +21,13 @@ Quick checklist tracker for building the repository from start to finish. Full t
   - [x] `mmap` with `StrictHugeTLB` vs `FallbackToRegularPages` (never silent)
   - [x] Explicit prefault (`None` / `TouchPages` / `ZeroFill`) with compiler-safe touch
   - [x] Move-only RAII lifecycle (`munmap` exact `ptr_` and `mapped_size_`)
-- [ ] Write `tests/test_hugepage_arena.cpp`:
-  - [ ] Invalid inputs & unaligned sizes rejected
-  - [ ] `StrictHugeTLB` fails cleanly with `ENOMEM` when `HugePages_Total=0`
-  - [ ] `FallbackToRegularPages` succeeds and reports `is_huge_page() == false`
-  - [ ] Move-construct / move-assign (no leak) / 1,000x create-destroy loop
-  - [ ] Real 2 MiB test (`sudo sysctl vm.nr_hugepages=4`): verify `/proc/self/smaps` shows `KernelPageSize: 2048 kB` and `VmFlags` contains `ht`
-  - [ ] Verify `ru_minflt` drop with `TouchPages` vs `None`
+- [x] Write `tests/test_hugepage_arena.cpp` (9 passed, 1 skipped pending reserved huge pages):
+  - [x] Invalid inputs & unaligned sizes rejected
+  - [x] `StrictHugeTLB` fails cleanly with `ENOMEM` when `HugePages_Total=0`
+  - [x] `FallbackToRegularPages` succeeds and reports `is_huge_page() == false`
+  - [x] Move-construct / move-assign (no leak) / self-move / 1,000x create-destroy loop
+  - [ ] Run real 2 MiB test (`sudo sysctl vm.nr_hugepages=4`): verify `/proc/self/smaps` shows `KernelPageSize: 2048 kB` and `VmFlags` contains `ht` (test implemented, currently `[SKIP]`)
+  - [x] Verify `ru_minflt` drop with `TouchPages` & `ZeroFill` vs `None` (`512 -> 0`)
 - [ ] Senior code review & fixes
 
 ## Phase 2 — `MonotonicArena` + Aligned Slicing
