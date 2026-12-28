@@ -50,4 +50,8 @@ HugePageArena& HugePageArena::operator=(HugePageArena&& other) noexcept {
 
   return *this;
 }
+
+CreateResult HugePageArena::create(const CreateOptions& /*options*/) noexcept {
+  return {};
+}
 }  // namespace hugepage_arena
