@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <iostream>
 #include <span>
+#include <utility>
 
 #include "hugepage_arena/fixed_block_pool.hpp"
 
@@ -162,6 +163,79 @@ bool test_exhaustion_and_recovery() {
   return true;
 }
 
+bool test_pointer_api_and_nullptr() {
+  alignas(64) std::array<std::byte, 256> buf{};
+  FixedBlockPool pool(buf, 32, 32);
+
+  // deallocate(nullptr) must be a safe no-op.
+  pool.deallocate(nullptr);
+  CHECK(pool.used() == 0);
+
+  void* p0 = pool.allocate();
+  void* p1 = pool.allocate();
+  CHECK(p0 == pool.at(0));
+  CHECK(p1 == pool.at(1));
+  CHECK(pool.used() == 2);
+
+  pool.deallocate(nullptr);
+  CHECK(pool.used() == 2);
+
+  pool.deallocate(p0);
+  CHECK(pool.used() == 1);
+
+  void* reused = pool.allocate();
+  CHECK(reused == p0);
+  CHECK(pool.used() == 2);
+
+  return true;
+}
+
+bool test_reset_and_move_semantics() {
+  alignas(64) std::array<std::byte, 256> buf{};
+  FixedBlockPool pool(buf, 32, 32);
+
+  CHECK(pool.allocate_index() == 0);
+  CHECK(pool.allocate_index() == 1);
+  pool.deallocate_index(0);
+  CHECK(pool.used() == 1);
+
+  pool.reset();
+  CHECK(pool.used() == 0);
+  CHECK(pool.available() == pool.capacity());
+  CHECK(pool.allocate_index() == 0);
+  CHECK(pool.used() == 1);
+
+  // Move-construct.
+  std::byte* original_base = pool.data();
+  FixedBlockPool moved(std::move(pool));
+  CHECK(moved.data() == original_base);
+  CHECK(moved.used() == 1);
+  CHECK(moved.capacity() == 8);
+  CHECK(pool.data() == nullptr);
+  CHECK(pool.capacity() == 0);
+  CHECK(pool.used() == 0);
+
+  // Self-move guard.
+  FixedBlockPool& alias = moved;
+  moved = std::move(alias);
+  CHECK(moved.data() == original_base);
+  CHECK(moved.used() == 1);
+  CHECK(moved.capacity() == 8);
+
+  // Move-assign into another live pool.
+  alignas(64) std::array<std::byte, 128> buf2{};
+  FixedBlockPool other(buf2, 64, 64);
+  CHECK(other.allocate_index() == 0);
+  other = std::move(moved);
+  CHECK(other.data() == original_base);
+  CHECK(other.used() == 1);
+  CHECK(other.capacity() == 8);
+  CHECK(moved.data() == nullptr);
+  CHECK(moved.capacity() == 0);
+
+  return true;
+}
+
 struct TestCase {
   const char* name;
   bool (*fn)();
@@ -175,6 +249,8 @@ int main() {
       {"stride_rounding_and_misaligned_base", test_stride_rounding_and_misaligned_base},
       {"lazy_sequential_and_lifo_reuse", test_lazy_sequential_and_lifo_reuse},
       {"exhaustion_and_recovery", test_exhaustion_and_recovery},
+      {"pointer_api_and_nullptr", test_pointer_api_and_nullptr},
+      {"reset_and_move_semantics", test_reset_and_move_semantics},
   };
 
   std::size_t passed = 0;
