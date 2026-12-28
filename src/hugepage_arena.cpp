@@ -16,7 +16,8 @@ bool is_supported_huge_page_size(std::size_t page_size) noexcept {
   }
 
   char path[64]{};
-  const int written = std::snprintf(path, sizeof(path), "/sys/kernel/mm/hugepages/hugepages-%zukB",
+  const int written = std::snprintf(path, sizeof(path),
+                                    "/sys/kernel/mm/hugepages/hugepages-%zukB",
                                     page_size / 1024);
   if (written <= 0 || static_cast<std::size_t>(written) >= sizeof(path)) {
     return false;
@@ -42,9 +43,13 @@ ArenaError validate_options(const CreateOptions& options) noexcept {
 
 }  // namespace
 
-HugePageArena::HugePageArena(std::byte* data, std::size_t size, std::size_t page_size,
-                             bool is_huge_page) noexcept
-    : data_(data), size_(size), page_size_(page_size), is_huge_page_(is_huge_page) {}
+HugePageArena::HugePageArena(std::byte* data, std::size_t size,
+                             std::size_t page_size, bool is_huge_page) noexcept
+    : data_(data),
+      size_(size),
+      page_size_(page_size),
+      is_huge_page_(is_huge_page) {
+}
 
 HugePageArena::~HugePageArena() noexcept {
   if (data_ != nullptr) {
