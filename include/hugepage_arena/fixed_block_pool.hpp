@@ -2,8 +2,10 @@
 
 #include <algorithm>
 #include <bit>
+#include <cassert>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <limits>
 #include <span>
 
@@ -96,7 +98,82 @@ class FixedBlockPool {
     return *this;
   }
 
-  // Part 2: allocate_index, deallocate_index, at, allocate, deallocate, reset.
+  // Allocates a block index in O(1). Recycled slots are popped LIFO before
+  // advancing the lazy high-water mark. Returns `InvalidIndex` when exhausted.
+  [[nodiscard]] std::uint32_t allocate_index() noexcept {
+    if (free_head_ != InvalidIndex) {
+      const std::uint32_t idx = free_head_;
+      free_head_ = read_next(idx);
+      ++used_;
+      return idx;
+    }
+
+    if (next_unused_ < capacity_) {
+      const std::uint32_t idx = next_unused_++;
+      ++used_;
+      return idx;
+    }
+
+    return InvalidIndex;
+  }
+
+  // Returns a previously allocated index to the free list in O(1).
+  // Debug builds validate bounds and detect double frees; Release builds
+  // have zero validation overhead (caller contract).
+  void deallocate_index(std::uint32_t idx) noexcept {
+#ifndef NDEBUG
+    assert(idx < next_unused_ && "deallocate_index: index out of range or never allocated");
+    assert(!is_in_free_list(idx) && "deallocate_index: double free detected");
+#endif
+    write_next(idx, free_head_);
+    free_head_ = idx;
+    --used_;
+  }
+
+  [[nodiscard]] std::byte* at(std::uint32_t idx) noexcept {
+    assert(idx < capacity_ && "at: index out of range");
+    return base_ + static_cast<std::size_t>(idx) * stride_;
+  }
+
+  [[nodiscard]] const std::byte* at(std::uint32_t idx) const noexcept {
+    assert(idx < capacity_ && "at: index out of range");
+    return base_ + static_cast<std::size_t>(idx) * stride_;
+  }
+
+  // Convenience pointer API layered directly over the index primitives.
+  [[nodiscard]] void* allocate() noexcept {
+    const std::uint32_t idx = allocate_index();
+    return (idx == InvalidIndex) ? nullptr : at(idx);
+  }
+
+  // Safe no-op on `nullptr`. Debug builds reject foreign or misaligned pointers
+  // using uintptr_t comparisons (avoiding UB from subtracting unrelated pointers).
+  void deallocate(void* ptr) noexcept {
+    if (ptr == nullptr) {
+      return;
+    }
+
+    const auto addr = reinterpret_cast<std::uintptr_t>(ptr);
+    const auto base_addr = reinterpret_cast<std::uintptr_t>(base_);
+#ifndef NDEBUG
+    assert(base_ != nullptr && "deallocate: pool is empty");
+    assert(addr >= base_addr && "deallocate: pointer precedes pool base");
+#endif
+    const std::size_t offset = static_cast<std::size_t>(addr - base_addr);
+#ifndef NDEBUG
+    assert(offset % stride_ == 0 && "deallocate: pointer is not aligned to block stride");
+    assert(offset / stride_ < next_unused_ && "deallocate: pointer out of pool bounds");
+#endif
+    deallocate_index(static_cast<std::uint32_t>(offset / stride_));
+  }
+
+  // Constant-time bulk reset. Does not invoke object destructors.
+  void reset() noexcept {
+    next_unused_ = 0;
+    free_head_ = InvalidIndex;
+    used_ = 0;
+  }
+
   // Part 3: typed create<T> / destroy helpers.
 
   [[nodiscard]] std::size_t block_size() const noexcept { return block_size_; }
@@ -110,6 +187,33 @@ class FixedBlockPool {
   [[nodiscard]] const std::byte* data() const noexcept { return base_; }
 
  private:
+  // memcpy avoids strict-aliasing UB on raw std::byte storage and compiles to
+  // a single 32-bit load/store under optimization.
+  [[nodiscard]] std::uint32_t read_next(std::uint32_t idx) const noexcept {
+    std::uint32_t next = InvalidIndex;
+    std::memcpy(&next, base_ + static_cast<std::size_t>(idx) * stride_, sizeof(next));
+    return next;
+  }
+
+  void write_next(std::uint32_t idx, std::uint32_t next) noexcept {
+    std::memcpy(base_ + static_cast<std::size_t>(idx) * stride_, &next, sizeof(next));
+  }
+
+#ifndef NDEBUG
+  [[nodiscard]] bool is_in_free_list(std::uint32_t target) const noexcept {
+    std::uint32_t curr = free_head_;
+    std::uint32_t steps = 0;
+    while (curr != InvalidIndex && steps <= capacity_) {
+      if (curr == target) {
+        return true;
+      }
+      curr = read_next(curr);
+      ++steps;
+    }
+    return false;
+  }
+#endif
+
   void clear_state() noexcept {
     base_ = nullptr;
     block_size_ = 0;
