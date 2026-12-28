@@ -12,11 +12,9 @@ inline constexpr std::size_t CachePairSize = 128;
 
 // Returns the byte offset needed to advance `ptr` up to the next multiple of
 // `alignment`. Caller must ensure `std::has_single_bit(alignment)` is true.
-[[nodiscard]] inline std::size_t align_padding(const void* ptr,
-                                               std::size_t alignment) noexcept {
+[[nodiscard]] inline std::size_t align_padding(const void* ptr, std::size_t alignment) noexcept {
   const auto addr = reinterpret_cast<std::uintptr_t>(ptr);
-  const std::size_t remainder =
-      static_cast<std::size_t>(addr & (alignment - 1));
+  const std::size_t remainder = static_cast<std::size_t>(addr & (alignment - 1));
   return (remainder == 0) ? 0 : (alignment - remainder);
 }
 

@@ -85,36 +85,41 @@ Supported via composition rather than hard-coded choice:
 
 ---
 
-## 4. Planned Repository Structure
+## 4. Repository Structure
 
-```
+```text
 hugepage-arena-allocator/
 ├── include/
 │   └── hugepage_arena/
+│       ├── fixed_block_pool.hpp   # Header-only fixed-size intrusive pool
 │       ├── hugepage_arena.hpp     # Public interface for OS mapping owner (no <sys/mman.h>)
 │       ├── monotonic_arena.hpp    # Header-only bump allocator
-│       └── fixed_block_pool.hpp   # Header-only fixed-size intrusive pool
+│       └── slice.hpp              # Overflow-safe align_padding() and slice_aligned()
 ├── src/
 │   └── hugepage_arena.cpp         # Linux mmap/munmap, HugeTLB discovery, prefaulting
 ├── tests/
+│   ├── test_fixed_block_pool.cpp
 │   ├── test_hugepage_arena.cpp
-│   ├── test_monotonic_arena.cpp
-│   └── test_fixed_block_pool.cpp
+│   ├── test_integration.cpp
+│   └── test_monotonic_arena.cpp
 ├── benchmarks/
-│   ├── benchmark_allocations.cpp  # Throughput & latency vs malloc / pmr
+│   ├── benchmark_allocations.cpp  # 1,000-op batch averages vs malloc / pmr
 │   └── benchmark_tlb.cpp          # Working-set sweep (4 KiB vs 2 MiB HugeTLB)
 ├── docs/
 │   ├── README.md                  # Documentation index
 │   ├── architecture.md            # This document & decisions log
 │   ├── hardening.md               # Compiler flags, sanitizers, gdb/objdump
-│   └── benchmarking.md            # Methodology, system specs, raw results
-├── agent.md                       # Mentoring rules & project context for AI agents
+│   ├── benchmarking.md            # Methodology, system specs, raw results
+│   ├── include/
+│   ├── src/
+│   └── tests/
 ├── CMakeLists.txt
+├── LICENSE
 ├── README.md
+├── .clang-format
+├── .clangd
 └── .gitignore
 ```
-
-*Note:* Empty `examples/` directories are deferred until there is a concrete example to add.
 
 ---
 

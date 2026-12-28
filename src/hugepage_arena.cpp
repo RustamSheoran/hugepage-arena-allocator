@@ -19,8 +19,7 @@ bool is_supported_huge_page_size(std::size_t page_size) noexcept {
   }
 
   char path[64]{};
-  const int written = std::snprintf(path, sizeof(path),
-                                    "/sys/kernel/mm/hugepages/hugepages-%zukB",
+  const int written = std::snprintf(path, sizeof(path), "/sys/kernel/mm/hugepages/hugepages-%zukB",
                                     page_size / 1024);
   if (written <= 0 || static_cast<std::size_t>(written) >= sizeof(path)) {
     return false;
@@ -68,13 +67,9 @@ void prefault_region(std::byte* data, std::size_t size, std::size_t page_size,
 
 }  // namespace
 
-HugePageArena::HugePageArena(std::byte* data, std::size_t size,
-                             std::size_t page_size, bool is_huge_page) noexcept
-    : data_(data),
-      size_(size),
-      page_size_(page_size),
-      is_huge_page_(is_huge_page) {
-}
+HugePageArena::HugePageArena(std::byte* data, std::size_t size, std::size_t page_size,
+                             bool is_huge_page) noexcept
+    : data_(data), size_(size), page_size_(page_size), is_huge_page_(is_huge_page) {}
 
 HugePageArena::~HugePageArena() noexcept {
   if (data_ != nullptr) {
@@ -124,15 +119,13 @@ CreateResult HugePageArena::create(const CreateOptions& options) noexcept {
   constexpr int kProt = PROT_READ | PROT_WRITE;
   constexpr int kBaseFlags = MAP_PRIVATE | MAP_ANONYMOUS;
 
-  void* ptr = mmap(
-      nullptr, options.size_bytes, kProt,
-      kBaseFlags | MAP_HUGETLB | huge_page_flag(options.huge_page_size), -1, 0);
+  void* ptr = mmap(nullptr, options.size_bytes, kProt,
+                   kBaseFlags | MAP_HUGETLB | huge_page_flag(options.huge_page_size), -1, 0);
   int saved_errno = (ptr == MAP_FAILED) ? errno : 0;
   bool is_huge = (ptr != MAP_FAILED);
   std::size_t actual_page_size = options.huge_page_size;
 
-  if (ptr == MAP_FAILED &&
-      options.fallback == FallbackPolicy::FallbackToRegularPages) {
+  if (ptr == MAP_FAILED && options.fallback == FallbackPolicy::FallbackToRegularPages) {
     ptr = mmap(nullptr, options.size_bytes, kProt, kBaseFlags, -1, 0);
     if (ptr == MAP_FAILED) {
       saved_errno = errno;
@@ -153,10 +146,8 @@ CreateResult HugePageArena::create(const CreateOptions& options) noexcept {
   }
 
   auto* bytes = static_cast<std::byte*>(ptr);
-  prefault_region(bytes, options.size_bytes, actual_page_size,
-                  options.prefault);
+  prefault_region(bytes, options.size_bytes, actual_page_size, options.prefault);
 
-  return {HugePageArena(bytes, options.size_bytes, actual_page_size, is_huge),
-          {}};
+  return {HugePageArena(bytes, options.size_bytes, actual_page_size, is_huge), {}};
 }
 }  // namespace hugepage_arena

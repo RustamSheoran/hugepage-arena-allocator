@@ -68,8 +68,7 @@ bool test_alignments_and_non_overlap() {
   alignas(4096) std::array<std::byte, 16384> buf{};
   MonotonicArena arena(buf);
 
-  constexpr std::size_t kAlignments[] = {1,  2,   4,   8,   16,   32,
-                                         64, 128, 256, 512, 1024, 4096};
+  constexpr std::size_t kAlignments[] = {1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 4096};
   struct Allocation {
     std::byte* ptr;
     std::size_t size;
@@ -239,8 +238,7 @@ int main() {
       {"invalid_alignments", test_invalid_alignments},
       {"alignments_and_non_overlap", test_alignments_and_non_overlap},
       {"misaligned_base", test_misaligned_base},
-      {"overflow_and_exact_fit_exhaustion",
-       test_overflow_and_exact_fit_exhaustion},
+      {"overflow_and_exact_fit_exhaustion", test_overflow_and_exact_fit_exhaustion},
       {"bulk_reset_and_reuse", test_bulk_reset_and_reuse},
       {"slice_aligned", test_slice_aligned},
   };
@@ -257,7 +255,6 @@ int main() {
     }
   }
 
-  std::cout << "\nSummary: " << passed << " passed, " << failures
-            << " failed\n";
+  std::cout << "\nSummary: " << passed << " passed, " << failures << " failed\n";
   return failures == 0 ? 0 : 1;
 }

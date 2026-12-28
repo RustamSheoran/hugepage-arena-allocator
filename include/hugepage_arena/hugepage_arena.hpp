@@ -51,24 +51,19 @@ class HugePageArena {
   HugePageArena(HugePageArena&& other) noexcept;
   HugePageArena& operator=(HugePageArena&& other) noexcept;
 
-  [[nodiscard]] static CreateResult create(
-      const CreateOptions& options) noexcept;
+  [[nodiscard]] static CreateResult create(const CreateOptions& options) noexcept;
 
   [[nodiscard]] std::byte* data() noexcept { return data_; }
   [[nodiscard]] const std::byte* data() const noexcept { return data_; }
 
   [[nodiscard]] std::span<std::byte> bytes() noexcept { return {data_, size_}; }
-  [[nodiscard]] std::span<const std::byte> bytes() const noexcept {
-    return {data_, size_};
-  }
+  [[nodiscard]] std::span<const std::byte> bytes() const noexcept { return {data_, size_}; }
 
   [[nodiscard]] std::size_t size() const noexcept { return size_; }
   [[nodiscard]] std::size_t page_size() const noexcept { return page_size_; }
   [[nodiscard]] bool is_huge_page() const noexcept { return is_huge_page_; }
 
-  [[nodiscard]] explicit operator bool() const noexcept {
-    return data_ != nullptr;
-  }
+  [[nodiscard]] explicit operator bool() const noexcept { return data_ != nullptr; }
 
  private:
   HugePageArena(std::byte* data, std::size_t size, std::size_t page_size,
@@ -84,9 +79,7 @@ struct CreateResult {
   HugePageArena arena{};
   ArenaError error{};
 
-  [[nodiscard]] explicit operator bool() const noexcept {
-    return error.code == ArenaErrorCode::Ok;
-  }
+  [[nodiscard]] explicit operator bool() const noexcept { return error.code == ArenaErrorCode::Ok; }
 };
 
 }  // namespace hugepage_arena
