@@ -209,6 +209,57 @@ bool test_move_construct_and_assign() {
   return true;
 }
 
+bool test_self_move() {
+  auto result = HugePageArena::create({
+      .size_bytes = DefaultHugePageSize,
+      .huge_page_size = DefaultHugePageSize,
+      .fallback = FallbackPolicy::FallbackToRegularPages,
+  });
+  CHECK(result && result.arena);
+
+  HugePageArena arena = std::move(result.arena);
+  std::byte* ptr = arena.data();
+  const std::size_t size = arena.size();
+  const std::size_t page_size = arena.page_size();
+  const bool is_huge = arena.is_huge_page();
+  ptr[0] = std::byte{0x5A};
+
+  // Alias through a reference so we test the runtime self-move guard cleanly.
+  HugePageArena& alias = arena;
+  arena = std::move(alias);
+
+  CHECK(arena);
+  CHECK(arena.data() == ptr);
+  CHECK(arena.size() == size);
+  CHECK(arena.page_size() == page_size);
+  CHECK(arena.is_huge_page() == is_huge);
+  CHECK(arena.data()[0] == std::byte{0x5A});
+
+  return true;
+}
+
+bool test_repeated_create_destroy() {
+  constexpr int kIterations = 1000;
+  for (int i = 0; i < kIterations; ++i) {
+    auto result = HugePageArena::create({
+        .size_bytes = DefaultHugePageSize,
+        .huge_page_size = DefaultHugePageSize,
+        .fallback = FallbackPolicy::FallbackToRegularPages,
+    });
+    CHECK(result && result.arena);
+    CHECK(result.arena.size() == DefaultHugePageSize);
+
+    auto mem = result.arena.bytes();
+    const auto tag = static_cast<std::byte>(i % 251);
+    mem.front() = tag;
+    mem.back() = tag;
+    CHECK(mem.front() == tag);
+    CHECK(mem.back() == tag);
+  }
+
+  return true;
+}
+
 struct TestCase {
   const char* name;
   bool (*fn)();
@@ -224,6 +275,8 @@ int main() {
       {"explicit_fallback", test_explicit_fallback},
       {"base_pointer_alignment", test_base_pointer_alignment},
       {"move_construct_and_assign", test_move_construct_and_assign},
+      {"self_move", test_self_move},
+      {"repeated_create_destroy", test_repeated_create_destroy},
   };
 
   int failures = 0;
