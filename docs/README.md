@@ -20,3 +20,4 @@ Documentation mirrors the repository layout so every component's walkthrough sit
 
 ### `tests/`
 - [tests/test_hugepage_arena.md](tests/test_hugepage_arena.md) — walkthrough of `tests/test_hugepage_arena.cpp` (harness, `/proc/self/smaps`, `getrusage` minor faults, all 10 tests).
+- [tests/test_monotonic_arena.md](tests/test_monotonic_arena.md) — docs for `tests/test_monotonic_arena.cpp` (all 7 tests, strict flags, zero-syscall proof).
