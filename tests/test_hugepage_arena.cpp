@@ -31,7 +31,8 @@ using hugepage_arena::FallbackPolicy;
 using hugepage_arena::HugePageArena;
 using hugepage_arena::PrefaultPolicy;
 
-bool parse_vma_range(const std::string& line, std::uintptr_t& start, std::uintptr_t& end) {
+bool parse_vma_range(const std::string& line, std::uintptr_t& start,
+                     std::uintptr_t& end) {
   char* dash = nullptr;
   const unsigned long long s = std::strtoull(line.c_str(), &dash, 16);
   if (dash == line.c_str() || dash == nullptr || *dash != '-') {
@@ -60,7 +61,8 @@ bool line_has_token(const std::string& line, const std::string& token) {
   return false;
 }
 
-long measure_touch_minor_faults(std::span<std::byte> mem, std::size_t page_size) {
+long measure_touch_minor_faults(std::span<std::byte> mem,
+                                std::size_t page_size) {
   rusage before{};
   rusage after{};
   getrusage(RUSAGE_SELF, &before);
@@ -319,7 +321,8 @@ TestStatus test_prefault_policies() {
       .prefault = PrefaultPolicy::None,
   });
   CHECK(lazy && lazy.arena);
-  const long faults_none = measure_touch_minor_faults(lazy.arena.bytes(), lazy.arena.page_size());
+  const long faults_none =
+      measure_touch_minor_faults(lazy.arena.bytes(), lazy.arena.page_size());
 
   auto touched = HugePageArena::create({
       .size_bytes = DefaultHugePageSize,
@@ -328,8 +331,8 @@ TestStatus test_prefault_policies() {
       .prefault = PrefaultPolicy::TouchPages,
   });
   CHECK(touched && touched.arena);
-  const long faults_touch =
-      measure_touch_minor_faults(touched.arena.bytes(), touched.arena.page_size());
+  const long faults_touch = measure_touch_minor_faults(
+      touched.arena.bytes(), touched.arena.page_size());
 
   auto zeroed = HugePageArena::create({
       .size_bytes = DefaultHugePageSize,
@@ -338,8 +341,8 @@ TestStatus test_prefault_policies() {
       .prefault = PrefaultPolicy::ZeroFill,
   });
   CHECK(zeroed && zeroed.arena);
-  const long faults_zero =
-      measure_touch_minor_faults(zeroed.arena.bytes(), zeroed.arena.page_size());
+  const long faults_zero = measure_touch_minor_faults(zeroed.arena.bytes(),
+                                                      zeroed.arena.page_size());
 
   // Confirm ZeroFill left all other bytes zeroed.
   for (std::size_t i = 1; i < zeroed.arena.size(); ++i) {
@@ -406,7 +409,8 @@ TestStatus test_real_hugetlb_smaps() {
       continue;
     }
 
-    if (line.rfind("KernelPageSize:", 0) == 0 && line.find("2048 kB") != std::string::npos) {
+    if (line.rfind("KernelPageSize:", 0) == 0 &&
+        line.find("2048 kB") != std::string::npos) {
       found_page_size = true;
     } else if (line.rfind("VmFlags:", 0) == 0 && line_has_token(line, "ht")) {
       found_ht_flag = true;
@@ -430,8 +434,10 @@ struct TestCase {
 int main() {
   constexpr TestCase kTests[] = {
       {"invalid_inputs", test_invalid_inputs},
-      {"unsupported_size_fails_even_with_fallback", test_unsupported_size_fails_even_with_fallback},
-      {"strict_hugetlb_fails_when_unavailable", test_strict_hugetlb_fails_when_unavailable},
+      {"unsupported_size_fails_even_with_fallback",
+       test_unsupported_size_fails_even_with_fallback},
+      {"strict_hugetlb_fails_when_unavailable",
+       test_strict_hugetlb_fails_when_unavailable},
       {"explicit_fallback", test_explicit_fallback},
       {"base_pointer_alignment", test_base_pointer_alignment},
       {"move_construct_and_assign", test_move_construct_and_assign},
@@ -456,7 +462,8 @@ int main() {
     }
   }
 
-  std::cout << "\nSummary: " << (std::size(kTests) - failures - skipped) << " passed, " << skipped
-            << " skipped, " << failures << " failed\n";
+  std::cout << "\nSummary: " << (std::size(kTests) - failures - skipped)
+            << " passed, " << skipped << " skipped, " << failures
+            << " failed\n";
   return failures == 0 ? 0 : 1;
 }
