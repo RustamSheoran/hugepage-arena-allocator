@@ -37,7 +37,6 @@ core.*
 *.log
 
 # Temporary / editor / IDE files
-.vscode/
 .idea/
 .cache/
 *.swp
