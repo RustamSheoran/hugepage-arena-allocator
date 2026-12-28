@@ -4,18 +4,24 @@
 #include <unistd.h>
 
 #include <bit>
-#include <string>
+#include <cstdio>
 
 namespace hugepage_arena {
+
+namespace {
 
 bool is_supported_huge_page_size(std::size_t page_size) noexcept {
   if (page_size < 1024 || page_size % 1024 != 0) {
     return false;
   }
 
-  const std::string path = "/sys/kernel/mm/hugepages/hugepages-" +
-                           std::to_string(page_size / 1024) + "kB";
-  return access(path.c_str(), F_OK) == 0;
+  char path[64]{};
+  const int written = std::snprintf(path, sizeof(path), "/sys/kernel/mm/hugepages/hugepages-%zukB",
+                                    page_size / 1024);
+  if (written <= 0 || static_cast<std::size_t>(written) >= sizeof(path)) {
+    return false;
+  }
+  return access(path, F_OK) == 0;
 }
 
 ArenaError validate_options(const CreateOptions& options) noexcept {
@@ -33,13 +39,12 @@ ArenaError validate_options(const CreateOptions& options) noexcept {
   }
   return {};
 }
-HugePageArena::HugePageArena(std::byte* data, std::size_t size,
-                             std::size_t page_size, bool is_huge_page) noexcept
-    : data_(data),
-      size_(size),
-      page_size_(page_size),
-      is_huge_page_(is_huge_page) {
-}
+
+}  // namespace
+
+HugePageArena::HugePageArena(std::byte* data, std::size_t size, std::size_t page_size,
+                             bool is_huge_page) noexcept
+    : data_(data), size_(size), page_size_(page_size), is_huge_page_(is_huge_page) {}
 
 HugePageArena::~HugePageArena() noexcept {
   if (data_ != nullptr) {
@@ -80,7 +85,7 @@ HugePageArena& HugePageArena::operator=(HugePageArena&& other) noexcept {
   return *this;
 }
 
-CreateResult HugePageArena::create(const CreateOptions& /*options*/) noexcept {
+CreateResult HugePageArena::create(const CreateOptions& options) noexcept {
   const ArenaError err = validate_options(options);
   if (err.code != ArenaErrorCode::Ok) {
     return {{}, err};
