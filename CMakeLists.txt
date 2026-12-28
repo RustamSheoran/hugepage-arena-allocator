@@ -6,6 +6,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 option(HUGEPAGE_ARENA_BUILD_TESTS "Build test executables" ON)
+option(HUGEPAGE_ARENA_BUILD_BENCHMARKS "Build benchmark executables" ON)
 option(HUGEPAGE_ARENA_ENABLE_SANITIZERS "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
 
 set(HUGEPAGE_ARENA_WARNINGS
@@ -53,4 +54,14 @@ if(HUGEPAGE_ARENA_BUILD_TESTS)
     target_compile_options(${target_name} PRIVATE ${HUGEPAGE_ARENA_WARNINGS})
     add_test(NAME ${test_name} COMMAND ${target_name})
   endforeach()
+endif()
+
+if(HUGEPAGE_ARENA_BUILD_BENCHMARKS)
+  add_executable(benchmark_allocations benchmarks/benchmark_allocations.cpp)
+  target_link_libraries(benchmark_allocations PRIVATE hugepage_arena::hugepage_arena)
+  target_compile_options(benchmark_allocations PRIVATE ${HUGEPAGE_ARENA_WARNINGS})
+
+  add_executable(benchmark_tlb benchmarks/benchmark_tlb.cpp)
+  target_link_libraries(benchmark_tlb PRIVATE hugepage_arena::hugepage_arena)
+  target_compile_options(benchmark_tlb PRIVATE ${HUGEPAGE_ARENA_WARNINGS})
 endif()

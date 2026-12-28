@@ -38,7 +38,7 @@ MonotonicArena  FixedBlockPool   (policy layers over caller-supplied memory)
 | `MonotonicArena` + `slice_aligned` | O(1) overflow-safe bump allocator and cache-line-aligned region slicer over `std::span<std::byte>` | **Implemented & verified** |
 | `FixedBlockPool` | O(1) intrusive `uint32_t`-index fixed-size pool with lazy high-water-mark initialization | **Implemented & verified** |
 | Integration & hardening | Shared/separate arena integration, Debug/Release (`-O3`), ASan/UBSan, `MAP_HUGETLB` diagnostics | **Implemented & verified** |
-| Benchmarks | Reproducible comparisons vs `malloc`/`free`, `std::pmr::*`, and 4 KiB vs 2 MiB dTLB sweeps | Planned (Phase 6) |
+| Benchmarks | Reproducible comparisons vs `malloc`/`free`, `std::pmr::*`, and 4 KiB vs 2 MiB dTLB sweeps | **Implemented & verified** |
 
 ---
 
@@ -120,7 +120,7 @@ Measured on `Linux 7.3.10-6-omarchy x86_64` with `test_hugepage_arena` touching 
 | 4 KiB fallback (`vm.nr_hugepages=0`) | 512 minor faults | 0 minor faults | 0 minor faults | — |
 | 2 MiB HugeTLB (`vm.nr_hugepages=4`) | 1 minor fault | 0 minor faults | 0 minor faults | `KernelPageSize: 2048 kB`, `VmFlags: ht` |
 
-*(No allocation throughput or latency claims are published until Phase 6 produces reproducible benchmarks.)*
+*(Full allocator overhead, cache-cold latency, 64 KiB → 64 MiB HugeTLB sweep, and `perf stat` hardware counters: [docs/benchmarking.md](docs/benchmarking.md). Key measured results on `i5-4430`, core `3`: **2.60×** faster at 4 MiB, **6,201×** fewer `dTLB-load-misses` at 32 MiB, `0.98×` at 64 KiB.)*
 
 ---
 
@@ -141,9 +141,14 @@ hugepage-arena-allocator/
 │   ├── test_hugepage_arena.cpp
 │   ├── test_integration.cpp
 │   └── test_monotonic_arena.cpp
+├── benchmarks/
+│   ├── benchmark_allocations.cpp
+│   └── benchmark_tlb.cpp
 ├── docs/
 │   ├── README.md
 │   ├── architecture.md
+│   ├── benchmarking.md
+│   ├── hardening.md
 │   ├── roadmap.md
 │   ├── include/hugepage_arena.md
 │   ├── src/hugepage_arena.md

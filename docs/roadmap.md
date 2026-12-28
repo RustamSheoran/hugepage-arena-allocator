@@ -62,10 +62,10 @@ Quick checklist tracker for building the repository from start to finish. Full t
 - [x] Document sanitizer & Valgrind limitations on `MAP_HUGETLB` mappings (incl. ASan shadow-memory fault finding `none=65 touch=63 zero=0`) in [hardening.md](hardening.md)
 - [x] Verify `gdb` & `objdump` tooling commands documented in [hardening.md](hardening.md)
 
-## Phase 6 — Benchmarking (`docs/benchmarking.md`) *(Current)*
-- [ ] Record CPU, cache/dTLB topology, kernel, compiler flags, governor, `/proc/meminfo`
-- [ ] Allocator overhead (4 KiB backing): vs `malloc`/`free` and `std::pmr::*`
-- [ ] Page-size / TLB sweep (same allocator): 4 KiB vs 2 MiB HugeTLB across KiB -> hundreds of MiB
-- [ ] Report median, p99, p99.9, throughput, memory waste, `dTLB-load-misses`, `minor-faults`, `LLC-load-misses`
-- [ ] Separate cold-start/prefault timing from steady-state hot path
-- [ ] Decide (based on measurements only) whether any Phase 7 optimizations are justified
+## Phase 6 — Benchmarking (`docs/benchmarking.md`) *(Done)*
+- [x] Record CPU, cache/dTLB topology, kernel, compiler flags, governor, `/proc/meminfo`
+- [x] Allocator overhead (ordinary memory, pinned to core 3): vs `malloc`/`free` and `std::pmr::*` (`benchmarks/benchmark_allocations.cpp`)
+- [x] Page-size / TLB sweep (same workload): 4 KiB (`MADV_NOHUGEPAGE`) vs 2 MiB HugeTLB across 64 KiB -> 64 MiB (`benchmarks/benchmark_tlb.cpp`)
+- [x] Report p50, p99, p99.9, p99.99, max, cache-cold latency, `dTLB-load-misses`, `minor-faults`, `LLC-load-misses` via `perf stat`
+- [x] Separate cold-start/prefault timing from steady-state hot path
+- [x] Document honest conclusions in [benchmarking.md](benchmarking.md) (no speculative Phase 7 optimizations needed)
