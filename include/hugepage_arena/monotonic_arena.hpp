@@ -19,7 +19,8 @@ class MonotonicArena {
   MonotonicArena() noexcept = default;
 
   explicit MonotonicArena(std::span<std::byte> region) noexcept
-      : base_(region.data()), capacity_(region.data() != nullptr ? region.size() : 0) {}
+      : base_(region.data()),
+        capacity_(region.data() != nullptr ? region.size() : 0) {}
 
   ~MonotonicArena() noexcept = default;
 
@@ -52,8 +53,9 @@ class MonotonicArena {
   // Allocates `size` bytes aligned to `alignment` (must be a non-zero power of
   // two). Returns `nullptr` without modifying `used()` on `size == 0`, invalid
   // alignment, overflow, or insufficient remaining capacity.
-  [[nodiscard]] void* allocate(std::size_t size,
-                               std::size_t alignment = alignof(std::max_align_t)) noexcept {
+  [[nodiscard]] void* allocate(
+      std::size_t size,
+      std::size_t alignment = alignof(std::max_align_t)) noexcept {
     if (size == 0 || !std::has_single_bit(alignment)) {
       return nullptr;
     }
@@ -77,7 +79,9 @@ class MonotonicArena {
   void reset() noexcept { offset_ = 0; }
 
   [[nodiscard]] std::size_t used() const noexcept { return offset_; }
-  [[nodiscard]] std::size_t remaining() const noexcept { return capacity_ - offset_; }
+  [[nodiscard]] std::size_t remaining() const noexcept {
+    return capacity_ - offset_;
+  }
   [[nodiscard]] std::size_t capacity() const noexcept { return capacity_; }
 
   [[nodiscard]] std::byte* data() noexcept { return base_; }
