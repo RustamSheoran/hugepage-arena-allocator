@@ -9,6 +9,7 @@ Documentation mirrors the repository layout so every component's walkthrough sit
 - [roadmap.md](roadmap.md) — phase-by-phase checklist tracker (Phases 0–6).
 - [hardening.md](hardening.md) — compiler flags, Debug/Release/ASan+UBSan results, `MAP_HUGETLB` sanitizer limitations (incl. shadow-memory fault discovery), and `gdb`/`objdump` commands.
 - [benchmarking.md](benchmarking.md) — Phase 6 methodology, allocator overhead vs `malloc`/`std::pmr::*`, 64 KiB -> 64 MiB HugeTLB sweep, and `perf stat` hardware counters.
+- [resume.md](resume.md) — resume headline, verified bullet points, and GitHub About text.
 
 ## Code Walkthroughs (Interview Reference)
 
