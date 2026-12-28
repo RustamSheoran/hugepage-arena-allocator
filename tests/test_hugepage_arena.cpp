@@ -1,3 +1,6 @@
+#include <unistd.h>
+
+#include <cerrno>
 #include <cstddef>
 #include <iostream>
 
@@ -75,6 +78,57 @@ bool test_unsupported_size_fails_even_with_fallback() {
   return true;
 }
 
+bool test_strict_hugetlb_fails_when_unavailable() {
+  auto result = HugePageArena::create({
+      .size_bytes = DefaultHugePageSize,
+      .huge_page_size = DefaultHugePageSize,
+      .fallback = FallbackPolicy::StrictHugeTLB,
+  });
+  if (result) {
+    std::cout << "[SKIP] strict_hugetlb_fails_when_unavailable (huge pages are available)\n";
+    return true;
+  }
+
+  CHECK(!result.arena);
+  CHECK(result.error.code == ArenaErrorCode::MappingFailed);
+  CHECK(result.error.sys_errno == ENOMEM);
+
+  return true;
+}
+
+bool test_explicit_fallback() {
+  auto result = HugePageArena::create({
+      .size_bytes = DefaultHugePageSize,
+      .huge_page_size = DefaultHugePageSize,
+      .fallback = FallbackPolicy::FallbackToRegularPages,
+  });
+  CHECK(result);
+  CHECK(result.arena);
+
+  auto& arena = result.arena;
+  const long regular_page = sysconf(_SC_PAGESIZE);
+  CHECK(regular_page > 0);
+
+  CHECK(arena.data() != nullptr);
+  CHECK(arena.size() == DefaultHugePageSize);
+  CHECK(arena.bytes().size() == DefaultHugePageSize);
+  CHECK(!arena.is_huge_page());
+  CHECK(arena.page_size() == static_cast<std::size_t>(regular_page));
+
+  auto mem = arena.bytes();
+  for (std::size_t i = 0; i < mem.size(); i += arena.page_size()) {
+    mem[i] = static_cast<std::byte>(i % 251);
+  }
+  mem.back() = std::byte{0xA5};
+
+  for (std::size_t i = 0; i < mem.size(); i += arena.page_size()) {
+    CHECK(mem[i] == static_cast<std::byte>(i % 251));
+  }
+  CHECK(mem.back() == std::byte{0xA5});
+
+  return true;
+}
+
 struct TestCase {
   const char* name;
   bool (*fn)();
@@ -86,6 +140,8 @@ int main() {
   constexpr TestCase kTests[] = {
       {"invalid_inputs", test_invalid_inputs},
       {"unsupported_size_fails_even_with_fallback", test_unsupported_size_fails_even_with_fallback},
+      {"strict_hugetlb_fails_when_unavailable", test_strict_hugetlb_fails_when_unavailable},
+      {"explicit_fallback", test_explicit_fallback},
   };
 
   int failures = 0;
