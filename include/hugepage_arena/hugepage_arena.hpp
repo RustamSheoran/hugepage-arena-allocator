@@ -5,7 +5,7 @@
 
 namespace hugepage_arena {
 
-inline constexpr std::size_t kDefaultHugePageSize = 2ULL * 1024ULL * 1024ULL;
+inline constexpr std::size_t DefaultHugePageSize = 2ULL * 1024ULL * 1024ULL;
 
 enum class FallbackPolicy {
   StrictHugeTLB,
@@ -33,7 +33,7 @@ struct ArenaError {
 
 struct CreateOptions {
   std::size_t size_bytes = 0;
-  std::size_t huge_page_size = kDefaultHugePageSize;
+  std::size_t huge_page_size = DefaultHugePageSize;
   FallbackPolicy fallback = FallbackPolicy::StrictHugeTLB;
   PrefaultPolicy prefault = PrefaultPolicy::TouchPages;
 };
