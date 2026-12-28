@@ -1,6 +1,6 @@
 # Walkthrough: `include/hugepage_arena/monotonic_arena.hpp`
 
-> Interview-ready, line-by-line reference explaining [`include/hugepage_arena/monotonic_arena.hpp`](../../include/hugepage_arena/monotonic_arena.hpp), including the verified x86-64 assembly.
+> Line-by-line reference explaining [`include/hugepage_arena/monotonic_arena.hpp`](../../include/hugepage_arena/monotonic_arena.hpp), including the verified x86-64 assembly.
 
 ---
 
@@ -124,7 +124,7 @@ _Z11bench_resetRN14hugepage_arena14MonotonicArenaE:
 
 ---
 
-## 7. Rapid-Fire Interview Questions
+## 7. Design FAQ
 
 1. **Why delete the copy constructor on a non-owning allocator?**
    Copying duplicates the `offset_` cursor pointing at the same memory region, letting two objects hand out overlapping pointers.

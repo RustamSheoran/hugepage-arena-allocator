@@ -156,8 +156,6 @@ hugepage-arena-allocator/
 │   ├── architecture.md
 │   ├── benchmarking.md
 │   ├── hardening.md
-│   ├── interview-prep.md
-│   ├── resume.md
 │   ├── include/
 │   │   ├── fixed_block_pool.md
 │   │   ├── hugepage_arena.md
@@ -184,7 +182,6 @@ hugepage-arena-allocator/
 - [docs/architecture.md](docs/architecture.md) — architecture, decisions log, risks, and primary references
 - [docs/hardening.md](docs/hardening.md) — compiler flags, Debug/Release/ASan+UBSan results, `gdb`/`objdump` commands
 - [docs/benchmarking.md](docs/benchmarking.md) — methodology, full benchmark tables, and `perf stat` counters
-- [docs/interview-prep.md](docs/interview-prep.md) — 6 basic + 12 hard HFT interview questions and blank-editor drill
 
 ## Primary References
 

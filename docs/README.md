@@ -1,10 +1,10 @@
 # Documentation Index
 
-Documentation mirrors the repository layout so design rationale, line-by-line walkthroughs, benchmarks, and interview prep stay easy to navigate.
+Documentation mirrors the repository layout so design rationale, component references, hardening notes, and benchmarks stay easy to navigate.
 
 ---
 
-## Recommended Reading Order (Zero → Interview-Ready)
+## Recommended Reading Order
 
 1. **[../README.md](../README.md)** *(3 min)* — big picture, architecture diagram, and headline benchmark numbers.
 2. **[architecture.md](architecture.md)** *(10 min)* — *why* the system is split this way and Decisions #1–#8.
@@ -18,9 +18,8 @@ Documentation mirrors the repository layout so design rationale, line-by-line wa
 10. **[tests/test_fixed_block_pool.md](tests/test_fixed_block_pool.md)** & **[tests/test_integration.md](tests/test_integration.md)** *(10 min)* — `fork()` abort checks, exception rollback, and market-data cycle sim.
 11. **[hardening.md](hardening.md)** *(8 min)* — `-O3` vs `-Ofast`, ASan 63 shadow-memory faults, `gdb`/`objdump`.
 12. **[benchmarking.md](benchmarking.md)** *(10 min)* — allocator overhead, 4 KiB vs 2 MiB sweep, and `perf stat` counters.
-13. **[interview-prep.md](interview-prep.md)** *(15 min)* — 6 basic + 12 hard HFT questions and the 20-minute blank-editor drill.
 
-*(Total: ~2 hours focused reading. Keep [resume.md](resume.md) handy when updating your CV.)*
+*(Total: ~1.5 hours focused reading.)*
 
 ---
 
@@ -28,8 +27,6 @@ Documentation mirrors the repository layout so design rationale, line-by-line wa
 - [architecture.md](architecture.md) — system architecture, locked design decisions (#1–#8, C++20), downstream consumer notes, risks, and primary references.
 - [hardening.md](hardening.md) — compiler flags (`-O3` vs `-Ofast`, `-Wsign-conversion`), Debug/Release/ASan+UBSan results, `MAP_HUGETLB` sanitizer limitations (incl. ASan shadow-memory faults), and `gdb`/`objdump` commands.
 - [benchmarking.md](benchmarking.md) — methodology, allocator overhead vs `malloc`/`std::pmr::*`, 64 KiB → 64 MiB HugeTLB sweep, and `perf stat` hardware counters.
-- [interview-prep.md](interview-prep.md) — 6 screening questions, 12 hard HFT curveball questions, and a 20-minute blank-editor self-test.
-- [resume.md](resume.md) — Google XYZ resume bullets and GitHub About text.
 
 ## Code Walkthroughs
 

@@ -107,8 +107,7 @@ hugepage-arena-allocator/
 │   ├── README.md                  # Documentation index
 │   ├── architecture.md            # This document & decisions log
 │   ├── hardening.md               # Compiler flags, sanitizers, gdb/objdump
-│   ├── benchmarking.md            # Methodology, system specs, raw results
-│   └── interview-prep.md          # Screening & hard HFT interview questions
+│   └── benchmarking.md            # Methodology, system specs, raw results
 ├── agent.md                       # Mentoring rules & project context for AI agents
 ├── CMakeLists.txt
 ├── README.md

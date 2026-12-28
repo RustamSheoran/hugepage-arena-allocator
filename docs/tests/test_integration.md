@@ -1,6 +1,6 @@
 # Walkthrough: `tests/test_integration.cpp`
 
-> Interview-ready reference explaining how all 4 library components work together on real HugeTLB memory in [`tests/test_integration.cpp`](../../tests/test_integration.cpp).
+> Reference explaining how all 4 library components work together on real HugeTLB memory in [`tests/test_integration.cpp`](../../tests/test_integration.cpp).
 
 ---
 

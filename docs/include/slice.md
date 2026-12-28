@@ -1,6 +1,6 @@
 # Walkthrough: `include/hugepage_arena/slice.hpp`
 
-> Interview-ready, line-by-line reference explaining [`include/hugepage_arena/slice.hpp`](../../include/hugepage_arena/slice.hpp).
+> Line-by-line reference explaining [`include/hugepage_arena/slice.hpp`](../../include/hugepage_arena/slice.hpp).
 
 ---
 
@@ -103,7 +103,7 @@ auto pool_mem    = hugepage_arena::slice_aligned(free_space, 2ULL * 1024 * 1024,
 
 ---
 
-## 5. Rapid-Fire Interview Questions
+## 5. Design FAQ
 
 1. **Why check `padding > remaining.size() || size > remaining.size() - padding` instead of `padding + size > remaining.size()`?**
    Addition can overflow `std::size_t` when `size` is near `SIZE_MAX`, silently bypassing the bounds check and slicing outside the buffer. Subtraction checks cannot overflow.

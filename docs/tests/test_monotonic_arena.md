@@ -1,6 +1,6 @@
 # Walkthrough: `tests/test_monotonic_arena.cpp`
 
-> Interview-ready reference explaining the 7 tests and compiler checks in [`tests/test_monotonic_arena.cpp`](../../tests/test_monotonic_arena.cpp).
+> Reference explaining the 7 tests and compiler checks in [`tests/test_monotonic_arena.cpp`](../../tests/test_monotonic_arena.cpp).
 
 ---
 

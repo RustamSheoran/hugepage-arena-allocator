@@ -1,6 +1,6 @@
 # Walkthrough: `include/hugepage_arena/hugepage_arena.hpp`
 
-> Interview-ready, line-by-line reference explaining **what** each line in [`hugepage_arena.hpp`](../../include/hugepage_arena/hugepage_arena.hpp) is, **why** it exists, **what breaks without it**, and **how to defend it in an interview**.
+> Line-by-line reference explaining **what** each section in [`hugepage_arena.hpp`](../../include/hugepage_arena/hugepage_arena.hpp) is, **why** it exists, and **what breaks without it**.
 
 ---
 
@@ -21,7 +21,7 @@
 - **What is intentionally *missing*:**
   - No `<sys/mman.h>` / `<linux/mman.h>` — OS headers and macros stay strictly inside `src/hugepage_arena.cpp` so downstream consumers compile faster and stay clean.
   - No `<iostream>`, `<string>`, or `<vector>` — zero unnecessary compile bloat, zero `std::ios_base::Init` static initializers, zero hidden heap allocations.
-- **Interview point:** *"Header hygiene — every include is directly used by the public interface, and platform syscalls are hidden behind the `.cpp` boundary."*
+- **Design note:** Header hygiene — every include is directly used by the public interface, and platform syscalls are hidden behind the `.cpp` boundary.
 
 ---
 
@@ -80,7 +80,7 @@ enum class ArenaErrorCode {
   - `TouchPages`: write 1 byte per page at startup (forces page-table install; Linux already zeroes anonymous pages on fault).
   - `ZeroFill`: write `0` across every byte (also warms pages and explicitly zeroes).
 - **`ArenaErrorCode`:** Distinguishes programmer/config errors (`InvalidSize`, `InvalidPageSize`, `UnsupportedHugePageSize`) from OS runtime errors (`MappingFailed`).
-- **Interview point:** *"Explicit policies prevent silent performance cliffs — e.g., never silently treating 4 KiB pages as huge pages."*
+- **Design note:** Explicit policies prevent silent performance cliffs — e.g., never silently treating 4 KiB pages as huge pages.
 
 ---
 
@@ -151,7 +151,7 @@ Think of `HugePageArena` as a **unique ownership receipt** for one `mmap` region
   Transfers ownership from `other` to `this` and resets `other` to empty (`nullptr`, `0`, `0`, `false`).
   - Move assignment must also guard against self-move and `munmap` any existing mapping in `this` *before* overwriting `data_` (otherwise it leaks kernel huge pages until process exit!).
   - Marked `noexcept` so standard containers and callers can rely on non-throwing moves.
-- **Interview point:** *"Rule of Five: custom destructor for an OS resource requires deleting copy ops and defining move ops (or using a unique handle wrapper)."*
+- **Design note:** Rule of Five — a custom destructor for an OS resource requires deleting copy operations and defining move operations (or using a unique handle wrapper).
 
 ---
 
@@ -278,7 +278,7 @@ std::span<std::byte> region = arena.bytes();
 
 ---
 
-## 12. Rapid-Fire Interview Questions (and Crisp Answers)
+## 12. Design FAQ
 
 1. **Why is `HugePageArena` non-copyable?**
    Because it uniquely owns an `mmap` region. Copying would cause two destructors to `munmap` the same address range. Move-only enforces single ownership.

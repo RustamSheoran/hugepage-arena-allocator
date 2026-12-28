@@ -1,6 +1,6 @@
 # Walkthrough: `tests/test_hugepage_arena.cpp`
 
-> Interview-ready reference explaining the **test harness**, **kernel verification helpers**, and **all 10 Phase 1 tests** in [`tests/test_hugepage_arena.cpp`](../../tests/test_hugepage_arena.cpp).
+> Reference explaining the test harness, kernel verification helpers, and all 10 tests in [`tests/test_hugepage_arena.cpp`](../../tests/test_hugepage_arena.cpp).
 
 ---
 
@@ -109,7 +109,7 @@ sudo sysctl vm.nr_hugepages=0
 
 ---
 
-## 6. Rapid-Fire Interview Questions
+## 6. Design FAQ
 
 1. **Why not just trust `arena.is_huge_page()` in tests?**
    Testing a class solely via its own boolean is circular. Parsing `/proc/self/smaps` (`KernelPageSize` + `VmFlags: ht`) verifies the kernel's actual page-table backing.

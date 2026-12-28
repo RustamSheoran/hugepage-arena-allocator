@@ -1,6 +1,6 @@
 # Walkthrough: `include/hugepage_arena/fixed_block_pool.hpp`
 
-> Interview-ready, line-by-line reference explaining [`include/hugepage_arena/fixed_block_pool.hpp`](../../include/hugepage_arena/fixed_block_pool.hpp).
+> Line-by-line reference explaining [`include/hugepage_arena/fixed_block_pool.hpp`](../../include/hugepage_arena/fixed_block_pool.hpp).
 
 ---
 
@@ -121,7 +121,7 @@ const std::size_t stride = min_size + stride_pad;
 
 ---
 
-## 9. Rapid-Fire Interview Questions
+## 9. Design FAQ
 
 1. **Why not just return `void*` like `malloc`?**
    `itch-xsk` links 64-byte `OrderNode`s using 32-bit indices (half the pointer footprint). Exposing `allocate_index()` / `deallocate_index()` / `at()` avoids awkward pointer-to-index conversion on every hot-path operation.

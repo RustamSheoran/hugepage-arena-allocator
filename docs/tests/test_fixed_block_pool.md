@@ -1,6 +1,6 @@
 # Walkthrough: `tests/test_fixed_block_pool.cpp`
 
-> Interview-ready reference explaining all 8 tests, exception rollback check, and `fork()` abort checks in [`tests/test_fixed_block_pool.cpp`](../../tests/test_fixed_block_pool.cpp).
+> Reference explaining all 8 tests, exception rollback check, and `fork()` abort checks in [`tests/test_fixed_block_pool.cpp`](../../tests/test_fixed_block_pool.cpp).
 
 ---
 

@@ -1,6 +1,6 @@
 # Walkthrough: `src/hugepage_arena.cpp` (Complete)
 
-> Interview-ready, line-by-line reference explaining **what** each line in [`src/hugepage_arena.cpp`](../../src/hugepage_arena.cpp) does, **why** it exists, **what breaks without it**, and **how to defend it in an interview**.
+> Line-by-line reference explaining **what** each section in [`src/hugepage_arena.cpp`](../../src/hugepage_arena.cpp) does, **why** it exists, and **what breaks without it**.
 
 ---
 
@@ -218,7 +218,7 @@ CreateResult HugePageArena::create(const CreateOptions& options) noexcept {
 
 ---
 
-## 9. Rapid-Fire Interview Questions
+## 9. Design FAQ
 
 1. **Why check `ptr == MAP_FAILED` instead of `ptr == nullptr`?**
    `mmap(2)` returns `MAP_FAILED` (`(void*)-1`) on failure, not `nullptr`. Checking `!ptr` treats every failed mapping as a valid pointer!
