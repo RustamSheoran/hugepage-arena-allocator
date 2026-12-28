@@ -1,58 +1,60 @@
-# Walkthrough: `src/hugepage_arena.cpp` (Current State — Part 1 & Part 2a)
+# Walkthrough: `src/hugepage_arena.cpp` (Complete)
 
-> Interview-ready, line-by-line reference explaining **what** each line currently in [`src/hugepage_arena.cpp`](../src/hugepage_arena.cpp) does, **why** it exists, **what breaks without it**, and **how to explain it in an interview**.  
-> *Note:* Part 2b (`mmap`, `MAP_HUGE_SHIFT`, explicit fallback, and prefaulting) is not written into `create()` yet and will be added to this doc once implemented.
+> Interview-ready, line-by-line reference explaining **what** each line in [`src/hugepage_arena.cpp`](../src/hugepage_arena.cpp) does, **why** it exists, **what breaks without it**, and **how to defend it in an interview**.
 
 ---
 
-## 1. Includes
+## 1. Includes (Lines 1–10)
 
 ```cpp
-// Lines 1–7
+// Lines 1–10
 #include "hugepage_arena/hugepage_arena.hpp"
 
+#include <linux/mman.h>
 #include <sys/mman.h>
 #include <unistd.h>
 
 #include <bit>
+#include <cerrno>
 #include <cstdio>
+#include <cstring>
 ```
 
-- **`"hugepage_arena/hugepage_arena.hpp"`** — Placed **first** on purpose (Google C++ convention). Guarantees the header compiles cleanly on its own without accidentally relying on something included above it.
-- **`<sys/mman.h>`** — Linux/POSIX memory mapping header giving us `munmap()` (and `mmap()` / `MAP_HUGETLB` in Part 2b). Kept strictly inside `.cpp`, never leaked into the public header.
-- **`<unistd.h>`** — POSIX header giving us `access()` and `F_OK` (and `sysconf()` in Part 2b).
-- **`<bit>`** — C++20 header giving us `std::has_single_bit()` (exact power-of-two check without hand-rolled bit-tricks).
-- **`<cstdio>`** — Gives us `std::snprintf()` so we can format the sysfs path into a stack buffer with **zero heap allocation**.
+- **`"hugepage_arena/hugepage_arena.hpp"`** — First on purpose (Google style). Proves the header compiles cleanly standalone without relying on headers included above it.
+- **`<linux/mman.h>`** — Provides `MAP_HUGE_SHIFT` (bit offset for encoding huge page size into `mmap`'s `flags` integer).
+- **`<sys/mman.h>`** — Provides `mmap()`, `munmap()`, `PROT_READ`, `PROT_WRITE`, `MAP_PRIVATE`, `MAP_ANONYMOUS`, `MAP_HUGETLB`, `MAP_FAILED`.
+- **`<unistd.h>`** — Provides `access()`, `F_OK`, and `sysconf(_SC_PAGESIZE)`.
+- **`<bit>`** — C++20 `std::has_single_bit()` and `std::countr_zero()`.
+- **`<cerrno>`** — Per-thread `errno` set by Linux syscalls on failure.
+- **`<cstdio>`** — `std::snprintf()` for zero-heap-allocation path formatting.
+- **`<cstring>`** — `std::memset()` for `PrefaultPolicy::ZeroFill`.
+- All OS headers stay strictly inside this `.cpp` file, never leaking into downstream headers.
 
 ---
 
-## 2. Namespaces & Internal Helpers
+## 2. Namespaces & Internal Helpers (Lines 12–14)
 
 ```cpp
-// Lines 9–11
 namespace hugepage_arena {
 
 namespace {
 ```
 
-- **`namespace hugepage_arena`** — Matches the declarations in `hugepage_arena.hpp`.
-- **Anonymous `namespace { ... }` (lines 11–44):** Gives every helper inside it **internal linkage** (private to `src/hugepage_arena.cpp`).
-  - **What breaks without it:** The helper symbols get exported into `libhugepage_arena.a` and can cause linker symbol collisions if a downstream project (`itch-xsk`, `shmbus-mc`, `ouch-risk-sim`) defines its own `validate_options`.
+- Anonymous `namespace { ... }` (lines 14–68) gives all 4 helper functions **internal linkage** (private to `src/hugepage_arena.cpp`).
+- **What breaks without it:** Helpers get exported into `libhugepage_arena.a` and can collide with same-named functions in downstream projects (`itch-xsk`, `shmbus-mc`, `ouch-risk-sim`).
 
 ---
 
-## 3. `is_supported_huge_page_size`
+## 3. `is_supported_huge_page_size` (Lines 16–28)
 
 ```cpp
-// Lines 13–26
 bool is_supported_huge_page_size(std::size_t page_size) noexcept {
   if (page_size < 1024 || page_size % 1024 != 0) {
     return false;
   }
 
   char path[64]{};
-  const int written = std::snprintf(path, sizeof(path),
-                                    "/sys/kernel/mm/hugepages/hugepages-%zukB",
+  const int written = std::snprintf(path, sizeof(path), "/sys/kernel/mm/hugepages/hugepages-%zukB",
                                     page_size / 1024);
   if (written <= 0 || static_cast<std::size_t>(written) >= sizeof(path)) {
     return false;
@@ -61,25 +63,17 @@ bool is_supported_huge_page_size(std::size_t page_size) noexcept {
 }
 ```
 
-- **Lines 14–16 (`page_size < 1024 || page_size % 1024 != 0`):**
-  Linux sysfs names huge page directories in **KiB** (`hugepages-2048kB`, `hugepages-1048576kB`). Checking divisibility by `1024` prevents integer division truncation (e.g., `1500 / 1024 == 1`).
-- **Line 18 (`char path[64]{};`):**
-  Zero-initialized 64-byte stack buffer — **zero `malloc`**, cannot throw `std::bad_alloc` inside a `noexcept` function (unlike `std::string` + `std::to_string`).
-- **Lines 19–21 (`std::snprintf`):**
-  Formats `/sys/kernel/mm/hugepages/hugepages-<KB>kB` safely bounded by `sizeof(path)`. `%zu` is the exact format specifier for `std::size_t`.
-- **Lines 22–24 (`written <= 0 || static_cast<std::size_t>(written) >= sizeof(path)`):**
-  `std::snprintf` returns the number of characters that *would* have been written (excluding the null terminator `'\0'`). Checking `>= sizeof(path)` guarantees the path was **not truncated** before calling `access()`.
-  - `static_cast<std::size_t>(written)` is safe *only* because `written <= 0` was already handled on the left side of `||` (short-circuit evaluation!).
-- **Line 25 (`access(path, F_OK) == 0`):**
-  Checks whether that sysfs directory exists on this kernel (`F_OK` = existence test). Avoids pulling in heavy `<filesystem>`.
-- **Interview point:** *"Huge page sizes are kernel/architecture dependent — on x86-64 Linux, `/sys/kernel/mm/hugepages` tells you which sizes actually exist (2 MiB and 1 GiB on this host). Never assume 2 MiB is universal."*
+- Linux sysfs exposes supported huge page sizes under `/sys/kernel/mm/hugepages/hugepages-<KB>kB` (`2048kB` and `1048576kB` on this machine).
+- Checking `page_size < 1024 || page_size % 1024 != 0` avoids division truncation (e.g., `1500 / 1024 == 1`).
+- Stack buffer `char path[64]{};` avoids heap allocation (`std::string` could throw `std::bad_alloc`, causing `std::terminate()` inside `noexcept`).
+- Checking `written <= 0 || static_cast<std::size_t>(written) >= sizeof(path)` catches truncation before passing `path` to `access()`.
+- `access(path, F_OK) == 0` tests directory existence without pulling in `<filesystem>`.
 
 ---
 
-## 4. `validate_options`
+## 4. `validate_options` (Lines 30–44)
 
 ```cpp
-// Lines 28–42
 ArenaError validate_options(const CreateOptions& options) noexcept {
   if (options.size_bytes == 0) {
     return {ArenaErrorCode::InvalidSize, 0};
@@ -97,141 +91,144 @@ ArenaError validate_options(const CreateOptions& options) noexcept {
 }
 ```
 
-Checks run from cheapest/most fundamental to kernel-facing (fail fast!):
-
-- **Lines 29–31 (`size_bytes == 0`):** `mmap` with length `0` fails with `EINVAL` anyway; catch it cleanly as `InvalidSize`.
-- **Lines 32–34 (`!std::has_single_bit(options.huge_page_size)`):**
-  Every valid hardware page size is a non-zero power of two (`2^k`). `std::has_single_bit(0)` returns `false`, so this catches both `0` and bogus values like `3 MiB` — and guarantees `size_bytes % huge_page_size` below can never divide by zero!
-- **Lines 35–37 (`size_bytes % huge_page_size != 0`):**
-  Enforces Decision #2A (reject unaligned sizes instead of silently rounding up and consuming an extra 2 MiB / 1 GiB huge page). Also satisfies `mmap`/`munmap` length alignment rules for HugeTLB.
-- **Lines 38–40 (`!is_supported_huge_page_size(...)`):**
-  Rejects power-of-two sizes that aren't supported by this kernel (e.g., `64 KiB` or `512 KiB` on x86-64). Runs even when `FallbackToRegularPages` is set, because fallback is for *exhausted* huge pages (`ENOMEM`), not broken configs.
-- **Line 41 (`return {};`):**
-  Returns `{ArenaErrorCode::Ok, 0}` — all checks passed.
+- Ordered cheapest-first (fail fast):
+  1. Reject `size_bytes == 0`.
+  2. Reject non-power-of-two `huge_page_size` (and `0`, since `std::has_single_bit(0) == false` — also prevents division by zero on the next check!).
+  3. Reject sizes not divisible by `huge_page_size` (Decision #2A — strict huge-page budget, no silent rounding up).
+  4. Reject sizes missing from `/sys/kernel/mm/hugepages` even if fallback is enabled (fallback is for runtime exhaustion `ENOMEM`, not invalid configs).
 
 ---
 
-## 5. Private Constructor
+## 5. `huge_page_flag` (Lines 46–48)
 
 ```cpp
-// Lines 46–52
-HugePageArena::HugePageArena(std::byte* data, std::size_t size,
-                             std::size_t page_size, bool is_huge_page) noexcept
-    : data_(data),
-      size_(size),
-      page_size_(page_size),
-      is_huge_page_(is_huge_page) {
+int huge_page_flag(std::size_t page_size) noexcept {
+  return std::countr_zero(page_size) << MAP_HUGE_SHIFT;
 }
 ```
 
-- Uses a **member initializer list** in the exact same order fields are declared in `hugepage_arena.hpp` (avoids `-Wreorder` warnings and default-init-then-assign).
-- Marked `private` in the header so only `HugePageArena::create()` can stamp a mapped handle.
+- `mmap`'s `flags` packs ordinary flags in bits 0–25 and `log2(huge_page_size)` in bits 26–31 (`MAP_HUGE_SHIFT = 26`).
+- Because `page_size` is already validated as a power of two:
+  - `2 MiB` (`2^21`) -> `std::countr_zero` = `21` -> `21 << 26` (`MAP_HUGE_2MB`).
+  - `1 GiB` (`2^30`) -> `std::countr_zero` = `30` -> `30 << 26` (`MAP_HUGE_1GB`).
+- Both `21 << 26` and `30 << 26` fit cleanly inside a positive signed 32-bit `int`.
 
 ---
 
-## 6. Destructor
+## 6. `prefault_region` (Lines 50–66)
 
 ```cpp
-// Lines 54–58
-HugePageArena::~HugePageArena() noexcept {
-  if (data_ != nullptr) {
-    munmap(data_, size_);
+void prefault_region(std::byte* data, std::size_t size, std::size_t page_size,
+                     PrefaultPolicy policy) noexcept {
+  switch (policy) {
+    case PrefaultPolicy::None:
+      return;
+    case PrefaultPolicy::TouchPages: {
+      volatile std::byte* p = data;
+      for (std::size_t offset = 0; offset < size; offset += page_size) {
+        p[offset] = std::byte{0};
+      }
+      return;
+    }
+    case PrefaultPolicy::ZeroFill:
+      std::memset(data, 0, size);
+      return;
   }
 }
 ```
 
-- **Why `if (data_ != nullptr)`?** Empty or moved-from arenas have `data_ == nullptr` and `size_ == 0`; calling `munmap(nullptr, 0)` is invalid (`EINVAL`).
-- Passes the **exact** `data_` and `size_` originally used with `mmap` — required on Linux HugeTLB mappings (unaligned `munmap` fails with `EINVAL` and leaks huge pages until process exit).
-- `std::byte*` converts implicitly to `void*` (what `munmap` expects).
-- Marked `noexcept` (throwing from destructors terminates the program).
+- **Key Linux fact:** `mmap(..., MAP_HUGETLB)` *reserves* huge pages (`HugePages_Rsvd`), but physical page-table installation happens on **first touch**.
+- **`None`:** Leaves pages lazy (first hot-path write pays a minor page fault).
+- **`TouchPages`:** Writes 1 byte per `page_size` stride.
+  - **`volatile` is essential:** without it, the compiler can eliminate writes to memory that is never read afterward (dead-store elimination).
+  - Much faster than `ZeroFill` at startup because Linux already zero-fills anonymous pages on first fault for security.
+- **`ZeroFill`:** `std::memset(data, 0, size)` touches every byte/cache line in the mapping and explicitly zeroes it.
+- **NUMA note:** On multi-socket servers, run prefaulting on the pinned thread that will own the arena so Linux's first-touch policy allocates pages on the local NUMA node.
 
 ---
 
-## 7. Move Constructor
+## 7. RAII Lifecycle (Lines 70–111)
 
-```cpp
-// Lines 60–69
-HugePageArena::HugePageArena(HugePageArena&& other) noexcept
-    : data_(other.data_),
-      size_(other.size_),
-      page_size_(other.page_size_),
-      is_huge_page_(other.is_huge_page_) {
-  other.data_ = nullptr;
-  other.size_ = 0;
-  other.page_size_ = 0;
-  other.is_huge_page_ = false;
-}
-```
-
-- Transfers ownership from `other` into a **brand-new** `HugePageArena`.
-- **Lines 65–68 (critical!):** Resets `other` back to empty (`nullptr`, `0`, `0`, `false`).
-  - **What breaks without it:** Both `this` and `other` hold the same pointer, so `munmap` gets called **twice** on the same address range when both leave scope (double-unmap bug!).
+- **Private constructor (lines 70–72):** Member initializer list in declaration order; callable only by `create()`.
+- **Destructor (lines 74–78):** Calls `munmap(data_, size_)` only when `data_ != nullptr`. Uses the exact original pointer and page-rounded length (required for HugeTLB — unaligned `munmap` returns `EINVAL`).
+- **Move constructor (lines 80–89):** Copies all 4 fields from `other`, then zeroes `other` (`nullptr`, `0`, `0`, `false`) so `other`'s destructor won't double-unmap.
+- **Move assignment (lines 91–111):**
+  1. Self-move guard (`if (this == &other) return *this;`).
+  2. `munmap` `this`'s **old** mapping first (prevents leaking kernel huge pages until process exit!).
+  3. Copy from `other`, reset `other`, return `*this`.
 
 ---
 
-## 8. Move Assignment Operator
+## 8. `HugePageArena::create` (Lines 113–152)
 
 ```cpp
-// Lines 71–91
-HugePageArena& HugePageArena::operator=(HugePageArena&& other) noexcept {
-  if (this == &other) {
-    return *this;
-  }
-
-  if (data_ != nullptr) {
-    munmap(data_, size_);
-  }
-
-  data_ = other.data_;
-  size_ = other.size_;
-  page_size_ = other.page_size_;
-  is_huge_page_ = other.is_huge_page_;
-
-  other.data_ = nullptr;
-  other.size_ = 0;
-  other.page_size_ = 0;
-  other.is_huge_page_ = false;
-
-  return *this;
-}
-```
-
-- **Lines 72–74 (`if (this == &other)`):** Self-move guard (`arena = std::move(arena);`). Without it, lines 76–78 would `munmap` the arena's own memory and lines 85–88 would wipe its pointer to `nullptr`!
-- **Lines 76–78 (`munmap` old mapping *first*):** Unlike the move constructor, `this` **already exists** and might already own a mapping. Releasing it before overwriting `data_` prevents leaking kernel huge pages until process exit.
-- **Lines 80–88:** Steals `other`'s 4 fields, then resets `other` to empty.
-- **Line 90 (`return *this;`):** Standard C++ assignment convention (allows chained assignments like `a = b = std::move(c)`).
-
----
-
-## 9. `HugePageArena::create` (Current Validation-Only Stub)
-
-```cpp
-// Lines 93–101
 CreateResult HugePageArena::create(const CreateOptions& options) noexcept {
   const ArenaError err = validate_options(options);
   if (err.code != ArenaErrorCode::Ok) {
     return {{}, err};
   }
 
-  // Part 2b: mmap + fallback + prefault goes right here.
-  return {};
+  constexpr int kProt = PROT_READ | PROT_WRITE;
+  constexpr int kBaseFlags = MAP_PRIVATE | MAP_ANONYMOUS;
+
+  void* ptr = mmap(nullptr, options.size_bytes, kProt,
+                   kBaseFlags | MAP_HUGETLB | huge_page_flag(options.huge_page_size), -1, 0);
+  int saved_errno = (ptr == MAP_FAILED) ? errno : 0;
+  bool is_huge = (ptr != MAP_FAILED);
+  std::size_t actual_page_size = options.huge_page_size;
+
+  if (ptr == MAP_FAILED && options.fallback == FallbackPolicy::FallbackToRegularPages) {
+    ptr = mmap(nullptr, options.size_bytes, kProt, kBaseFlags, -1, 0);
+    if (ptr == MAP_FAILED) {
+      saved_errno = errno;
+    } else {
+      const long regular_page = sysconf(_SC_PAGESIZE);
+      if (regular_page <= 0) {
+        saved_errno = errno;
+        munmap(ptr, options.size_bytes);
+        return {{}, {ArenaErrorCode::MappingFailed, saved_errno}};
+      }
+      actual_page_size = static_cast<std::size_t>(regular_page);
+      is_huge = false;
+    }
+  }
+
+  if (ptr == MAP_FAILED) {
+    return {{}, {ArenaErrorCode::MappingFailed, saved_errno}};
+  }
+
+  auto* bytes = static_cast<std::byte*>(ptr);
+  prefault_region(bytes, options.size_bytes, actual_page_size, options.prefault);
+
+  return {HugePageArena(bytes, options.size_bytes, actual_page_size, is_huge), {}};
 }
 ```
 
-- Calls `validate_options(options)` first. If invalid, returns an empty `HugePageArena` (`{}`) plus the exact `ArenaError`.
-- **Current limitation:** If validation *passes*, it temporarily returns `{}` (empty arena with `Ok`). Part 2b replaces line 99–100 with `huge_page_flag()`, `mmap()`, explicit fallback handling, and `prefault_region()`.
+- **Lines 114–117:** Validate first before making any syscall.
+- **Lines 119–120:** `MAP_PRIVATE | MAP_ANONYMOUS` = process-local RAM mapping (`fd = -1`, `offset = 0`). *(Note: cross-process IPC like `shmbus-mc` requires `MAP_SHARED` + `shm_open`/`memfd_create` instead — intentionally separate!)*
+- **Lines 122–126:** Attempt HugeTLB mapping first.
+  - Check **`ptr == MAP_FAILED`**, never `!ptr` (`MAP_FAILED` is `(void*)-1`).
+  - Save `errno` immediately so nothing overwrites it.
+- **Lines 128–142:** Explicit fallback path — executes **only** if HugeTLB failed *and* caller passed `FallbackToRegularPages`.
+  - Queries actual page size via `sysconf(_SC_PAGESIZE)`.
+  - Checks `regular_page <= 0` before casting to `std::size_t` (prevents `-1` wrapping to `SIZE_MAX`); unmaps first on error so no memory leaks.
+  - Records `is_huge = false` and `actual_page_size = regular_page` (never pretends 4 KiB pages are huge pages!).
+- **Lines 144–146:** If `ptr` is still `MAP_FAILED`, return empty arena + `MappingFailed` + `saved_errno`.
+- **Lines 148–151:** Prefault with **`actual_page_size`** (2 MiB stride for HugeTLB, 4 KiB stride for fallback), then return the valid `HugePageArena` + `Ok`.
 
 ---
 
-## 10. Rapid-Fire Interview Questions
+## 9. Rapid-Fire Interview Questions
 
-1. **Why is `is_supported_huge_page_size` inside an anonymous namespace?**
-   Gives it internal linkage so internal helpers aren't exported from `libhugepage_arena.a` or prone to symbol collisions.
-2. **Why use `std::snprintf` into a stack buffer instead of `std::string`?**
-   `std::string` can allocate on the heap and throw `std::bad_alloc`, which would call `std::terminate()` inside a `noexcept` function. A 64-byte stack buffer has zero heap allocations and cannot throw.
-3. **Why check `written >= sizeof(path)` after `std::snprintf`?**
-   `snprintf` returns how many bytes *would* have been written excluding `'\0'`. Checking `>= sizeof(path)` catches truncation so we never pass a cut-off path to `access()`.
-4. **Why must move assignment `munmap` before copying from `other`, and guard against `this == &other`?**
-   Overwriting `data_` without unmapping leaks the previous mapping until process exit; without the self-move guard, `a = std::move(a)` unmaps its own live memory and nulls itself out.
-5. **Why does `HugePageArena` reject unaligned sizes even when fallback is enabled?**
-   Prevents silent 2 MiB / 1 GiB budget overruns and guarantees strict config correctness; fallback is only for runtime exhaustion (`ENOMEM`), not invalid requests.
+1. **Why check `ptr == MAP_FAILED` instead of `ptr == nullptr`?**
+   `mmap(2)` returns `MAP_FAILED` (`(void*)-1`) on failure, not `nullptr`. Checking `!ptr` treats every failed mapping as a valid pointer!
+2. **Why `volatile` inside `TouchPages`?**
+   Prevents dead-store elimination so the compiler cannot delete writes to memory that is never read back in `prefault_region`.
+3. **Why does `TouchPages` only write 1 byte per page instead of `memset`?**
+   A page fault operates at full-page granularity (2 MiB for HugeTLB, 4 KiB for regular pages), and Linux already zeroes anonymous pages on first fault for security. Writing 1 byte per page installs the page-table entry without redundant writes.
+4. **Why save `errno` immediately after `mmap` fails?**
+   Any subsequent library or syscall (even logging or `munmap`) can overwrite `errno`.
+5. **Why does `prefault_region` take `actual_page_size` instead of `options.huge_page_size`?**
+   On 4 KiB fallback, striding by 2 MiB would only fault 1 out of every 512 regular pages, leaving 511 pages unfaulted!
+6. **Why does `MAP_HUGETLB` not guarantee zero page faults by itself?**
+   `mmap` reserves huge pages (`HugePages_Rsvd`), but the PMD page-table entry is still installed on first touch unless prefaulted.
