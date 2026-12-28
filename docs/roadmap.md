@@ -39,17 +39,17 @@ Quick checklist tracker for building the repository from start to finish. Full t
 - [x] Prove zero syscalls during `allocate()` / `reset()` (verified via `g++ -O2 -S`: zero `call`/`syscall` instructions; `reset()` compiles to `movq $0, 16(%rdi); ret`)
 - [x] Senior code review & fixes
 
-## Phase 3 — `FixedBlockPool` *(Current)*
-- [ ] Implement header-only `include/hugepage_arena/fixed_block_pool.hpp` over `std::span<std::byte>`
-- [ ] Intrusive `uint32_t` index free list + lazy high-water mark init
-- [ ] Expose index API (`allocate_index`, `deallocate_index`, `at`) for `itch-xsk` compatibility
-- [ ] Enforce minimum block size (`>= sizeof(uint32_t)`) and stride alignment
-- [ ] Debug-only bounds, alignment, and double-free validation; Release zero-overhead
-- [ ] Optional thin typed wrapper (`create<T>` / `destroy`) separated from raw pool
-- [ ] Write `tests/test_fixed_block_pool.cpp` (stride rounding, LIFO reuse, exhaustion, reset, debug traps, typed lifetime)
-- [ ] Senior code review & fixes
+## Phase 3 — `FixedBlockPool` *(Done)*
+- [x] Implement header-only `include/hugepage_arena/fixed_block_pool.hpp` over `std::span<std::byte>`
+- [x] Intrusive `uint32_t` index free list + lazy high-water mark init (`std::memcpy` links, no strict-aliasing UB)
+- [x] Expose index API (`allocate_index`, `deallocate_index`, `at`) for `itch-xsk` compatibility
+- [x] Enforce minimum block size (`>= sizeof(uint32_t)`) and stride alignment
+- [x] Debug-only bounds, alignment, and double-free validation; Release zero-overhead
+- [x] Optional thin typed wrapper (`create<T>` / `destroy`, exception-safe and `-fno-exceptions` compatible)
+- [x] Write `tests/test_fixed_block_pool.cpp` (8/8 passing with `-Wsign-conversion`, including `fork()` abort checks)
+- [x] Senior code review & fixes
 
-## Phase 4 — Integration
+## Phase 4 — Integration *(Current)*
 - [ ] Shared single `HugePageArena` sliced across `MonotonicArena` + `FixedBlockPool` (64 B & 128 B aligned slices)
 - [ ] Separate `HugePageArena` instances for each allocator
 - [ ] Simulate market-data processing cycle (per-cycle scratch resets + persistent object churn)

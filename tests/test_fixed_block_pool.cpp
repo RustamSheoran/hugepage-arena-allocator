@@ -1,8 +1,14 @@
+#include <fcntl.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
 #include <array>
+#include <csignal>
 #include <cstddef>
 #include <cstdint>
 #include <iostream>
 #include <span>
+#include <stdexcept>
 #include <utility>
 
 #include "hugepage_arena/fixed_block_pool.hpp"
@@ -236,6 +242,126 @@ bool test_reset_and_move_semantics() {
   return true;
 }
 
+struct Tracked {
+  static inline int live_count = 0;
+
+  int id = 0;
+  std::uint64_t value = 0;
+
+  Tracked(int i, std::uint64_t v) : id(i), value(v) { ++live_count; }
+  ~Tracked() { --live_count; }
+};
+
+struct MaybeThrow {
+  int x = 0;
+  explicit MaybeThrow(bool should_throw) : x(42) {
+    if (should_throw) {
+      throw std::runtime_error("boom");
+    }
+  }
+};
+
+bool test_typed_create_and_destroy() {
+  Tracked::live_count = 0;
+
+  alignas(64) std::array<std::byte, 4 * sizeof(Tracked)> buf{};
+  FixedBlockPool pool(buf, sizeof(Tracked), alignof(Tracked));
+  CHECK(pool.capacity() == 4);
+
+  std::array<Tracked*, 4> items{};
+  for (std::size_t i = 0; i < items.size(); ++i) {
+    items[i] = pool.create<Tracked>(static_cast<int>(i), static_cast<std::uint64_t>(i * 100));
+    CHECK(items[i] != nullptr);
+    CHECK(items[i]->id == static_cast<int>(i));
+    CHECK(items[i]->value == static_cast<std::uint64_t>(i * 100));
+  }
+  CHECK(Tracked::live_count == 4);
+  CHECK(pool.create<Tracked>(99, 99) == nullptr);
+  CHECK(Tracked::live_count == 4);
+
+  pool.destroy<Tracked>(nullptr);
+  CHECK(Tracked::live_count == 4);
+
+  for (Tracked* item : items) {
+    pool.destroy(item);
+  }
+  CHECK(Tracked::live_count == 0);
+  CHECK(pool.used() == 0);
+
+#if defined(__cpp_exceptions)
+  alignas(16) std::array<std::byte, 64> exc_buf{};
+  FixedBlockPool exc_pool(exc_buf, sizeof(MaybeThrow), alignof(MaybeThrow));
+  bool caught = false;
+  try {
+    (void)exc_pool.create<MaybeThrow>(true);
+  } catch (const std::runtime_error&) {
+    caught = true;
+  }
+  CHECK(caught);
+  CHECK(exc_pool.used() == 0);
+
+  MaybeThrow* ok = exc_pool.create<MaybeThrow>(false);
+  CHECK(ok != nullptr && ok->x == 42);
+  exc_pool.destroy(ok);
+  CHECK(exc_pool.used() == 0);
+#endif
+
+  return true;
+}
+
+template <typename Fn>
+bool expect_abort(Fn&& fn) {
+  std::cout.flush();
+  std::cerr.flush();
+
+  const pid_t pid = fork();
+  if (pid < 0) {
+    return false;
+  }
+  if (pid == 0) {
+    // Silence expected assert message in child.
+    const int devnull = open("/dev/null", O_WRONLY);
+    if (devnull >= 0) {
+      dup2(devnull, STDERR_FILENO);
+      close(devnull);
+    }
+    fn();
+    _exit(0);
+  }
+
+  int status = 0;
+  if (waitpid(pid, &status, 0) != pid) {
+    return false;
+  }
+  return WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT;
+}
+
+bool test_debug_validation_checks() {
+#ifndef NDEBUG
+  alignas(64) std::array<std::byte, 256> buf{};
+  FixedBlockPool pool(buf, 32, 32);
+  const std::uint32_t idx = pool.allocate_index();
+  CHECK(idx == 0);
+
+  // Double-free by index.
+  CHECK(expect_abort([&] {
+    pool.deallocate_index(idx);
+    pool.deallocate_index(idx);
+  }));
+
+  // Out-of-range / never-allocated index.
+  CHECK(expect_abort([&] { pool.deallocate_index(99); }));
+
+  // Misaligned pointer inside pool.
+  CHECK(expect_abort([&] { pool.deallocate(pool.at(idx) + 1); }));
+
+  // Foreign pointer outside pool.
+  std::byte foreign{};
+  CHECK(expect_abort([&] { pool.deallocate(&foreign); }));
+#endif
+  return true;
+}
+
 struct TestCase {
   const char* name;
   bool (*fn)();
@@ -251,6 +377,8 @@ int main() {
       {"exhaustion_and_recovery", test_exhaustion_and_recovery},
       {"pointer_api_and_nullptr", test_pointer_api_and_nullptr},
       {"reset_and_move_semantics", test_reset_and_move_semantics},
+      {"typed_create_and_destroy", test_typed_create_and_destroy},
+      {"debug_validation_checks", test_debug_validation_checks},
   };
 
   std::size_t passed = 0;

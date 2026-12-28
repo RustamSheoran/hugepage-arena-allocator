@@ -1,6 +1,6 @@
 # hugepage-arena-allocator — Architecture Blueprint
 
-> **Status:** Phase 3 (`FixedBlockPool`) — Phases 0–2 Complete  
+> **Status:** Phase 4 (Integration) — Phases 0–3 Complete (all 3 core components done & verified)  
 > **Target:** Linux x86-64, C++20, single-threaded deterministic low-latency workloads  
 > **Host baseline (recorded 2026-12-28):** Linux `7.3.10-6-omarchy x86_64`, `g++ (GCC) 16.2.1`, supported huge page sizes `2048kB` (2 MiB) and `1048576kB` (1 GiB), `Hugepagesize: 2048 kB`, `HugePages_Total: 0`, `HugePages_Free: 0`.
 
@@ -188,8 +188,8 @@ This library serves as the foundational memory layer for three planned HFT proje
 | **Phase 0** | Research, verify host specs, settle Decisions #1–#8 | **Done** | Decisions #1–#8 & C++20 locked in Section 6 |
 | **Phase 1** | `HugePageArena` | **Done** | Verified in both `HugePages_Total=0` (`512 -> 0` faults, `ENOMEM` strict fail) and `vm.nr_hugepages=4` (`1 -> 0` faults, `/proc/self/smaps` `2048 kB` + `ht`) |
 | **Phase 2** | `MonotonicArena` | **Done** | `slice.hpp` + `monotonic_arena.hpp`; 7/7 tests passing with `-Wsign-conversion`; `g++ -O2 -S` proves zero `call`/`syscall` instructions (`reset()` = `movq $0, 16(%rdi); ret`) |
-| **Phase 3** | `FixedBlockPool` | **In Progress** | Min size/stride rounding, LIFO reuse, exhaustion, reset, debug double-free/foreign-pointer checks, typed wrapper |
-| **Phase 4** | Integration | Not Started | Shared sliced arena & separate arenas simulating a market-data cycle; clean teardown, zero leaks |
+| **Phase 3** | `FixedBlockPool` | **Done** | `fixed_block_pool.hpp` (Debug, Release `-O2 -DNDEBUG`, `-fno-exceptions` clean); 8/8 tests passing including `fork()` abort checks and exception rollback |
+| **Phase 4** | Integration | **In Progress** | Shared sliced arena & separate arenas simulating a market-data cycle; clean teardown, zero leaks |
 | **Phase 5** | Correctness & Hardening | Not Started | Clean under ASan+UBSan (with manual poisoning annotations), `-Wall -Wextra -Wpedantic -Wconversion -Wshadow` |
 | **Phase 6** | Benchmarking | Not Started | Reproducible `docs/benchmarking.md` comparing `malloc`/`free`, `std::pmr::*`, 4 KiB arenas, and 2 MiB HugeTLB arenas |
 
