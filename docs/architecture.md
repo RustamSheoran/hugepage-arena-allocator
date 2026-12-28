@@ -1,6 +1,6 @@
 # hugepage-arena-allocator — Architecture Blueprint
 
-> **Status:** Phase 4 (Integration) — Phases 0–3 Complete (all 3 core components done & verified)  
+> **Status:** Phase 5 (Correctness & Hardening) — Phases 0–4 Complete  
 > **Target:** Linux x86-64, C++20, single-threaded deterministic low-latency workloads  
 > **Host baseline (recorded 2026-12-28):** Linux `7.3.10-6-omarchy x86_64`, `g++ (GCC) 16.2.1`, supported huge page sizes `2048kB` (2 MiB) and `1048576kB` (1 GiB), `Hugepagesize: 2048 kB`, `HugePages_Total: 0`, `HugePages_Free: 0`.
 
@@ -189,8 +189,8 @@ This library serves as the foundational memory layer for three planned HFT proje
 | **Phase 1** | `HugePageArena` | **Done** | Verified in both `HugePages_Total=0` (`512 -> 0` faults, `ENOMEM` strict fail) and `vm.nr_hugepages=4` (`1 -> 0` faults, `/proc/self/smaps` `2048 kB` + `ht`) |
 | **Phase 2** | `MonotonicArena` | **Done** | `slice.hpp` + `monotonic_arena.hpp`; 7/7 tests passing with `-Wsign-conversion`; `g++ -O2 -S` proves zero `call`/`syscall` instructions (`reset()` = `movq $0, 16(%rdi); ret`) |
 | **Phase 3** | `FixedBlockPool` | **Done** | `fixed_block_pool.hpp` (Debug, Release `-O2 -DNDEBUG`, `-fno-exceptions` clean); 8/8 tests passing including `fork()` abort checks and exception rollback |
-| **Phase 4** | Integration | **In Progress** | Shared sliced arena & separate arenas simulating a market-data cycle; clean teardown, zero leaks |
-| **Phase 5** | Correctness & Hardening | Not Started | Clean under ASan+UBSan (with manual poisoning annotations), `-Wall -Wextra -Wpedantic -Wconversion -Wshadow` |
+| **Phase 4** | Integration | **Done** | `tests/test_integration.cpp` — 4/4 passing on real 2048 KiB HugeTLB (shared sliced, separate arenas, 1,000-cycle market-data sim, exhaustion/recovery) |
+| **Phase 5** | Correctness & Hardening | **In Progress** | Clean under ASan+UBSan (with manual poisoning annotations), `-Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Wshadow` |
 | **Phase 6** | Benchmarking | Not Started | Reproducible `docs/benchmarking.md` comparing `malloc`/`free`, `std::pmr::*`, 4 KiB arenas, and 2 MiB HugeTLB arenas |
 
 *Optimization rule:* Do not optimize (e.g., `mbind`, 1 GiB pages, cache-line padding, `save()`/`restore()`) until Phase 6 produces baseline measurements.

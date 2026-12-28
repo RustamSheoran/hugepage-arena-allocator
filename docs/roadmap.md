@@ -49,13 +49,13 @@ Quick checklist tracker for building the repository from start to finish. Full t
 - [x] Write `tests/test_fixed_block_pool.cpp` (8/8 passing with `-Wsign-conversion`, including `fork()` abort checks)
 - [x] Senior code review & fixes
 
-## Phase 4 — Integration *(Current)*
-- [ ] Shared single `HugePageArena` sliced across `MonotonicArena` + `FixedBlockPool` (64 B & 128 B aligned slices)
-- [ ] Separate `HugePageArena` instances for each allocator
-- [ ] Simulate market-data processing cycle (per-cycle scratch resets + persistent object churn)
-- [ ] Verify boundaries, independent resets, pressure/exhaustion, clean teardown
+## Phase 4 — Integration *(Done)*
+- [x] Shared single `HugePageArena` sliced across `MonotonicArena` + `FixedBlockPool` (64 B & 128 B aligned slices)
+- [x] Separate `HugePageArena` instances for each allocator
+- [x] Simulate market-data processing cycle (1,000 cycles, per-cycle scratch resets + persistent 64 B `OrderNode` churn by 32-bit index)
+- [x] Verify boundaries, independent resets, pressure/exhaustion, clean teardown (`tests/test_integration.cpp`, 4/4 passing on real HugeTLB 2048 KiB)
 
-## Phase 5 — Correctness & Hardening
+## Phase 5 — Correctness & Hardening *(Current)*
 - [ ] Heap-backed test runs clean under `-fsanitize=address,undefined`
 - [ ] Guarded ASan manual poison/unpoison hooks for unallocated/free regions
 - [ ] Document sanitizer & Valgrind limitations on `MAP_HUGETLB` mappings

@@ -37,7 +37,7 @@ MonotonicArena  FixedBlockPool   (policy layers over caller-supplied memory)
 | `HugePageArena` | Move-only RAII wrapper over `mmap`/`munmap` with explicit `MAP_HUGETLB` selection, strict fallback policy, and deterministic prefaulting | **Implemented & verified** |
 | `MonotonicArena` + `slice_aligned` | O(1) overflow-safe bump allocator and cache-line-aligned region slicer over `std::span<std::byte>` | **Implemented & verified** |
 | `FixedBlockPool` | O(1) intrusive `uint32_t`-index fixed-size pool with lazy high-water-mark initialization | **Implemented & verified** |
-| Integration & hardening | Shared/separate arena integration, ASan/UBSan + manual region poisoning | Planned (Phases 4–5) |
+| Integration & hardening | Shared/separate arena integration, ASan/UBSan + manual region poisoning | Integration done (Phase 5 next) |
 | Benchmarks | Reproducible comparisons vs `malloc`/`free`, `std::pmr::*`, and 4 KiB vs 2 MiB dTLB sweeps | Planned (Phase 6) |
 
 ---
@@ -139,6 +139,7 @@ hugepage-arena-allocator/
 ├── tests/
 │   ├── test_fixed_block_pool.cpp
 │   ├── test_hugepage_arena.cpp
+│   ├── test_integration.cpp
 │   └── test_monotonic_arena.cpp
 ├── docs/
 │   ├── README.md
