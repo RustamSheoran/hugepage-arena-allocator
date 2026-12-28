@@ -7,7 +7,10 @@
 #include <cstdint>
 #include <cstring>
 #include <limits>
+#include <memory>
 #include <span>
+#include <type_traits>
+#include <utility>
 
 #include "hugepage_arena/slice.hpp"
 
@@ -174,7 +177,40 @@ class FixedBlockPool {
     used_ = 0;
   }
 
-  // Part 3: typed create<T> / destroy helpers.
+  // Typed object-lifetime helpers layered over the raw pool.
+  // Requires `sizeof(T) <= block_size()` and `alignof(T) <= block_alignment()`.
+  template <typename T, typename... Args>
+  [[nodiscard]] T* create(Args&&... args) noexcept(std::is_nothrow_constructible_v<T, Args...>) {
+    assert(sizeof(T) <= block_size_ && "create<T>: T exceeds pool block_size");
+    assert(alignof(T) <= block_alignment_ && "create<T>: T exceeds pool block_alignment");
+
+    const std::uint32_t idx = allocate_index();
+    if (idx == InvalidIndex) {
+      return nullptr;
+    }
+
+    auto* slot = reinterpret_cast<T*>(at(idx));
+#if defined(__cpp_exceptions)
+    if constexpr (!std::is_nothrow_constructible_v<T, Args...>) {
+      try {
+        return std::construct_at(slot, std::forward<Args>(args)...);
+      } catch (...) {
+        deallocate_index(idx);
+        throw;
+      }
+    }
+#endif
+    return std::construct_at(slot, std::forward<Args>(args)...);
+  }
+
+  template <typename T>
+  void destroy(T* obj) noexcept {
+    if (obj == nullptr) {
+      return;
+    }
+    std::destroy_at(obj);
+    deallocate(obj);
+  }
 
   [[nodiscard]] std::size_t block_size() const noexcept { return block_size_; }
   [[nodiscard]] std::size_t block_alignment() const noexcept { return block_alignment_; }
