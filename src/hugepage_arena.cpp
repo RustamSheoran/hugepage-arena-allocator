@@ -28,4 +28,26 @@ HugePageArena::HugePageArena(HugePageArena&& other) noexcept
   other.page_size_ = 0;
   other.is_huge_page_ = false;
 }
+
+HugePageArena& HugePageArena::operator=(HugePageArena&& other) noexcept {
+  if (this == &other) {
+    return *this;
+  }
+
+  if (data_ != nullptr) {
+    munmap(data_, size_);
+  }
+
+  data_ = other.data_;
+  size_ = other.size_;
+  page_size_ = other.page_size_;
+  is_huge_page_ = other.is_huge_page_;
+
+  other.data_ = nullptr;
+  other.size_ = 0;
+  other.page_size_ = 0;
+  other.is_huge_page_ = false;
+
+  return *this;
+}
 }  // namespace hugepage_arena
