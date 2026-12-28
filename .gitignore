@@ -43,8 +43,3 @@ core.*
 *.swo
 *~
 .DS_Store
-
-# Local agent instructions & private notes
-agent.md
-docs/resume.md
-docs/interview-prep.md
