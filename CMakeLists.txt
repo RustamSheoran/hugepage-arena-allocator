@@ -5,6 +5,18 @@ project(hugepage_arena_allocator LANGUAGES CXX)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
+option(HUGEPAGE_ARENA_BUILD_TESTS "Build test executables" ON)
+option(HUGEPAGE_ARENA_ENABLE_SANITIZERS "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
+
+set(HUGEPAGE_ARENA_WARNINGS
+    -Wall
+    -Wextra
+    -Wpedantic
+    -Wconversion
+    -Wsign-conversion
+    -Wshadow
+)
+
 add_library(hugepage_arena STATIC
     src/hugepage_arena.cpp
 )
@@ -22,34 +34,23 @@ target_compile_features(hugepage_arena
 
 target_compile_options(hugepage_arena
     PRIVATE
-        -Wall
-        -Wextra
-        -Wpedantic
-        -Wconversion
-        -Wshadow
+        ${HUGEPAGE_ARENA_WARNINGS}
 )
 
-option(HUGEPAGE_ARENA_BUILD_TESTS "Build test executables" ON)
+if(HUGEPAGE_ARENA_ENABLE_SANITIZERS)
+  set(HUGEPAGE_ARENA_SAN_FLAGS -fsanitize=address,undefined -fno-omit-frame-pointer)
+  target_compile_options(hugepage_arena PUBLIC ${HUGEPAGE_ARENA_SAN_FLAGS})
+  target_link_options(hugepage_arena PUBLIC ${HUGEPAGE_ARENA_SAN_FLAGS})
+endif()
 
 if(HUGEPAGE_ARENA_BUILD_TESTS)
   enable_testing()
-  add_executable(test_hugepage_arena tests/test_hugepage_arena.cpp)
-  target_link_libraries(test_hugepage_arena PRIVATE hugepage_arena::hugepage_arena)
-  target_compile_options(test_hugepage_arena PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
-  add_test(NAME hugepage_arena COMMAND test_hugepage_arena)
 
-  add_executable(test_monotonic_arena tests/test_monotonic_arena.cpp)
-  target_link_libraries(test_monotonic_arena PRIVATE hugepage_arena::hugepage_arena)
-  target_compile_options(test_monotonic_arena PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Wshadow)
-  add_test(NAME monotonic_arena COMMAND test_monotonic_arena)
-
-  add_executable(test_fixed_block_pool tests/test_fixed_block_pool.cpp)
-  target_link_libraries(test_fixed_block_pool PRIVATE hugepage_arena::hugepage_arena)
-  target_compile_options(test_fixed_block_pool PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Wshadow)
-  add_test(NAME fixed_block_pool COMMAND test_fixed_block_pool)
-
-  add_executable(test_integration tests/test_integration.cpp)
-  target_link_libraries(test_integration PRIVATE hugepage_arena::hugepage_arena)
-  target_compile_options(test_integration PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Wshadow)
-  add_test(NAME integration COMMAND test_integration)
+  foreach(test_name hugepage_arena monotonic_arena fixed_block_pool integration)
+    set(target_name "test_${test_name}")
+    add_executable(${target_name} "tests/${target_name}.cpp")
+    target_link_libraries(${target_name} PRIVATE hugepage_arena::hugepage_arena)
+    target_compile_options(${target_name} PRIVATE ${HUGEPAGE_ARENA_WARNINGS})
+    add_test(NAME ${test_name} COMMAND ${target_name})
+  endforeach()
 endif()

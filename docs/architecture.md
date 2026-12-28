@@ -1,6 +1,6 @@
 # hugepage-arena-allocator — Architecture Blueprint
 
-> **Status:** Phase 5 (Correctness & Hardening) — Phases 0–4 Complete  
+> **Status:** Phase 6 (Benchmarking) — Phases 0–5 Complete  
 > **Target:** Linux x86-64, C++20, single-threaded deterministic low-latency workloads  
 > **Host baseline (recorded 2026-12-28):** Linux `7.3.10-6-omarchy x86_64`, `g++ (GCC) 16.2.1`, supported huge page sizes `2048kB` (2 MiB) and `1048576kB` (1 GiB), `Hugepagesize: 2048 kB`, `HugePages_Total: 0`, `HugePages_Free: 0`.
 
@@ -190,8 +190,8 @@ This library serves as the foundational memory layer for three planned HFT proje
 | **Phase 2** | `MonotonicArena` | **Done** | `slice.hpp` + `monotonic_arena.hpp`; 7/7 tests passing with `-Wsign-conversion`; `g++ -O2 -S` proves zero `call`/`syscall` instructions (`reset()` = `movq $0, 16(%rdi); ret`) |
 | **Phase 3** | `FixedBlockPool` | **Done** | `fixed_block_pool.hpp` (Debug, Release `-O2 -DNDEBUG`, `-fno-exceptions` clean); 8/8 tests passing including `fork()` abort checks and exception rollback |
 | **Phase 4** | Integration | **Done** | `tests/test_integration.cpp` — 4/4 passing on real 2048 KiB HugeTLB (shared sliced, separate arenas, 1,000-cycle market-data sim, exhaustion/recovery) |
-| **Phase 5** | Correctness & Hardening | **In Progress** | Clean under ASan+UBSan (with manual poisoning annotations), `-Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Wshadow` |
-| **Phase 6** | Benchmarking | Not Started | Reproducible `docs/benchmarking.md` comparing `malloc`/`free`, `std::pmr::*`, 4 KiB arenas, and 2 MiB HugeTLB arenas |
+| **Phase 5** | Correctness & Hardening | **Done** | Debug, Release (`-O3 -DNDEBUG`), and ASan+UBSan all clean with `-Wsign-conversion` everywhere; `docs/hardening.md` documents `MAP_HUGETLB` + ASan shadow-memory findings (`none=65 touch=63 zero=0`) and `gdb`/`objdump` |
+| **Phase 6** | Benchmarking | **In Progress** | Reproducible `docs/benchmarking.md` comparing `malloc`/`free`, `std::pmr::*`, 4 KiB arenas, and 2 MiB HugeTLB arenas |
 
 *Optimization rule:* Do not optimize (e.g., `mbind`, 1 GiB pages, cache-line padding, `save()`/`restore()`) until Phase 6 produces baseline measurements.
 

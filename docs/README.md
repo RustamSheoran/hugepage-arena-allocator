@@ -7,6 +7,7 @@ Documentation mirrors the repository layout so every component's walkthrough sit
 ## Project-Level Docs
 - [architecture.md](architecture.md) — system architecture, locked design decisions (#1–#8, C++20), downstream consumer notes, risks, and primary references.
 - [roadmap.md](roadmap.md) — phase-by-phase checklist tracker (Phases 0–6).
+- [hardening.md](hardening.md) — compiler flags, Debug/Release/ASan+UBSan results, `MAP_HUGETLB` sanitizer limitations (incl. shadow-memory fault discovery), and `gdb`/`objdump` commands.
 
 ## Code Walkthroughs (Interview Reference)
 

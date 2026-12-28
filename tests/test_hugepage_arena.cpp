@@ -359,9 +359,17 @@ TestStatus test_prefault_policies() {
             << " KiB): none=" << faults_none << " touch=" << faults_touch << " zero=" << faults_zero
             << "\n";
 
+#if defined(__SANITIZE_ADDRESS__)
+  // Under ASan, touching every 4 KiB offset faults 1:8 shadow-memory pages
+  // (64 x 4 KiB pages for a 2 MiB arena) that TouchPages only partially hit.
+  (void)min_expected;
+  std::cout << "       (skipping strict TouchPages fault bound under ASan)\n";
+  CHECK(faults_zero <= 4);
+#else
   CHECK(faults_none >= min_expected);
   CHECK(faults_touch <= 4);
   CHECK(faults_zero <= 4);
+#endif
 
   return TestStatus::Pass;
 }

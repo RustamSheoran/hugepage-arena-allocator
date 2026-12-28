@@ -55,13 +55,14 @@ Quick checklist tracker for building the repository from start to finish. Full t
 - [x] Simulate market-data processing cycle (1,000 cycles, per-cycle scratch resets + persistent 64 B `OrderNode` churn by 32-bit index)
 - [x] Verify boundaries, independent resets, pressure/exhaustion, clean teardown (`tests/test_integration.cpp`, 4/4 passing on real HugeTLB 2048 KiB)
 
-## Phase 5 — Correctness & Hardening *(Current)*
-- [ ] Heap-backed test runs clean under `-fsanitize=address,undefined`
-- [ ] Guarded ASan manual poison/unpoison hooks for unallocated/free regions
-- [ ] Document sanitizer & Valgrind limitations on `MAP_HUGETLB` mappings
-- [ ] Zero warnings under `-Wall -Wextra -Wpedantic -Wconversion -Wshadow`
+## Phase 5 — Correctness & Hardening *(Done)*
+- [x] Zero warnings under `-Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Wshadow` across all targets
+- [x] Verify Debug and Release (`-O3 -DNDEBUG`) test runs (`integration` drops `1.26 s -> 0.00 s`)
+- [x] Add `HUGEPAGE_ARENA_ENABLE_SANITIZERS` CMake option; run all 4 suites under ASan + UBSan (`build-asan/`)
+- [x] Document sanitizer & Valgrind limitations on `MAP_HUGETLB` mappings (incl. ASan shadow-memory fault finding `none=65 touch=63 zero=0`) in [hardening.md](hardening.md)
+- [x] Verify `gdb` & `objdump` tooling commands documented in [hardening.md](hardening.md)
 
-## Phase 6 — Benchmarking (`docs/benchmarking.md`)
+## Phase 6 — Benchmarking (`docs/benchmarking.md`) *(Current)*
 - [ ] Record CPU, cache/dTLB topology, kernel, compiler flags, governor, `/proc/meminfo`
 - [ ] Allocator overhead (4 KiB backing): vs `malloc`/`free` and `std::pmr::*`
 - [ ] Page-size / TLB sweep (same allocator): 4 KiB vs 2 MiB HugeTLB across KiB -> hundreds of MiB
