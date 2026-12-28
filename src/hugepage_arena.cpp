@@ -1,9 +1,38 @@
 #include "hugepage_arena/hugepage_arena.hpp"
 
 #include <sys/mman.h>
+#include <unistd.h>
+
+#include <bit>
+#include <string>
 
 namespace hugepage_arena {
 
+bool is_supported_huge_page_size(std::size_t page_size) noexcept {
+  if (page_size < 1024 || page_size % 1024 != 0) {
+    return false;
+  }
+
+  const std::string path = "/sys/kernel/mm/hugepages/hugepages-" +
+                           std::to_string(page_size / 1024) + "kB";
+  return access(path.c_str(), F_OK) == 0;
+}
+
+ArenaError validate_options(const CreateOptions& options) noexcept {
+  if (options.size_bytes == 0) {
+    return {ArenaErrorCode::InvalidSize, 0};
+  }
+  if (!std::has_single_bit(options.huge_page_size)) {
+    return {ArenaErrorCode::InvalidPageSize, 0};
+  }
+  if (options.size_bytes % options.huge_page_size != 0) {
+    return {ArenaErrorCode::InvalidSize, 0};
+  }
+  if (!is_supported_huge_page_size(options.huge_page_size)) {
+    return {ArenaErrorCode::UnsupportedHugePageSize, 0};
+  }
+  return {};
+}
 HugePageArena::HugePageArena(std::byte* data, std::size_t size,
                              std::size_t page_size, bool is_huge_page) noexcept
     : data_(data),
@@ -52,6 +81,12 @@ HugePageArena& HugePageArena::operator=(HugePageArena&& other) noexcept {
 }
 
 CreateResult HugePageArena::create(const CreateOptions& /*options*/) noexcept {
+  const ArenaError err = validate_options(options);
+  if (err.code != ArenaErrorCode::Ok) {
+    return {{}, err};
+  }
+
+  // Part 2b: mmap + fallback + prefault goes right here.
   return {};
 }
 }  // namespace hugepage_arena
