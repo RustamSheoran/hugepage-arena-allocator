@@ -11,7 +11,7 @@ Quick checklist tracker for building the repository from start to finish. Full t
 - [ ] Read primary docs (`hugetlbpage.html`, `mmap(2)`, `munmap(2)`, `proc(5)`)
 - [ ] Record CPU cache & dTLB topology (`lscpu`, `getconf -a | grep CACHE`)
 
-## Phase 1 — `HugePageArena` *(Current)*
+## Phase 1 — `HugePageArena` *(Done)*
 - [x] Create `CMakeLists.txt` (C++20, `-Wall -Wextra -Wpedantic -Wconversion -Wshadow`)
 - [x] Configure `.clang-format` (Google style, C++20, 100-col, `SeparateDefinitionBlocks: Always`) & `.clangd` (`-std=c++20`)
 - [x] Design `include/hugepage_arena/hugepage_arena.hpp` (no `<sys/mman.h>` leakage) — walkthrough: [include/hugepage_arena.md](include/hugepage_arena.md)
@@ -21,16 +21,16 @@ Quick checklist tracker for building the repository from start to finish. Full t
   - [x] `mmap` with `StrictHugeTLB` vs `FallbackToRegularPages` (never silent)
   - [x] Explicit prefault (`None` / `TouchPages` / `ZeroFill`) with compiler-safe touch
   - [x] Move-only RAII lifecycle (`munmap` exact `ptr_` and `mapped_size_`)
-- [x] Write `tests/test_hugepage_arena.cpp` (9 passed, 1 skipped pending reserved huge pages) — walkthrough: [tests/test_hugepage_arena.md](tests/test_hugepage_arena.md):
+- [x] Write `tests/test_hugepage_arena.cpp` (verified in both `HugePages_Total=0` and `HugePages_Total=4` states) — walkthrough: [tests/test_hugepage_arena.md](tests/test_hugepage_arena.md):
   - [x] Invalid inputs & unaligned sizes rejected
   - [x] `StrictHugeTLB` fails cleanly with `ENOMEM` when `HugePages_Total=0`
-  - [x] `FallbackToRegularPages` succeeds and reports `is_huge_page() == false`
+  - [x] `FallbackToRegularPages` succeeds and reports `is_huge_page() == false` (or `true` when huge pages are available)
   - [x] Move-construct / move-assign (no leak) / self-move / 1,000x create-destroy loop
-  - [ ] Run real 2 MiB test (`sudo sysctl vm.nr_hugepages=4`): verify `/proc/self/smaps` shows `KernelPageSize: 2048 kB` and `VmFlags` contains `ht` (test implemented, currently `[SKIP]`)
-  - [x] Verify `ru_minflt` drop with `TouchPages` & `ZeroFill` vs `None` (`512 -> 0`)
-- [ ] Senior code review & fixes
+  - [x] Run real 2 MiB test (`sudo sysctl vm.nr_hugepages=4`): verified `/proc/self/smaps` shows `KernelPageSize: 2048 kB` and `VmFlags` contains `ht`
+  - [x] Verify `ru_minflt` drop with `TouchPages` & `ZeroFill` vs `None` (`512 -> 0` on 4 KiB; `1 -> 0` on 2 MiB HugeTLB)
+- [x] Senior code review & fixes
 
-## Phase 2 — `MonotonicArena` + Aligned Slicing
+## Phase 2 — `MonotonicArena` + Aligned Slicing *(Current)*
 - [ ] Design & implement aligned slicing helper (parameterized alignment: 64 B default, 128 B supported)
 - [ ] Implement header-only `include/hugepage_arena/monotonic_arena.hpp` over `std::span<std::byte>`
 - [ ] Overflow-safe alignment math (`std::has_single_bit`, subtraction-based remaining check)

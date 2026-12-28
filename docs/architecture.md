@@ -1,6 +1,6 @@
 # hugepage-arena-allocator — Architecture Blueprint
 
-> **Status:** Phase 1 (`HugePageArena`) — Phase 0 Decisions Locked  
+> **Status:** Phase 2 (`MonotonicArena` + Aligned Slicing) — Phase 1 Complete  
 > **Target:** Linux x86-64, C++20, single-threaded deterministic low-latency workloads  
 > **Host baseline (recorded 2026-12-28):** Linux `7.3.10-6-omarchy x86_64`, `g++ (GCC) 16.2.1`, supported huge page sizes `2048kB` (2 MiB) and `1048576kB` (1 GiB), `Hugepagesize: 2048 kB`, `HugePages_Total: 0`, `HugePages_Free: 0`.
 
@@ -186,8 +186,8 @@ This library serves as the foundational memory layer for three planned HFT proje
 | Phase | Objective | Status | Exit Gate |
 |---|---|---|---|
 | **Phase 0** | Research, verify host specs, settle Decisions #1–#8 | **Done** | Decisions #1–#8 & C++20 locked in Section 6 |
-| **Phase 1** | `HugePageArena` | **In Progress** | Strict failure (`HugePages_Total=0`), explicit fallback, real 2 MiB mapping + `/proc/self/smaps` check, move semantics, repeated create/destroy |
-| **Phase 2** | `MonotonicArena` | Not Started | Alignment tests, overflow near `SIZE_MAX`, zero-size, exact-fit exhaustion, bulk reset, misaligned base handling, zero-syscall proof |
+| **Phase 1** | `HugePageArena` | **Done** | Verified in both `HugePages_Total=0` (`512 -> 0` faults, `ENOMEM` strict fail) and `vm.nr_hugepages=4` (`1 -> 0` faults, `/proc/self/smaps` `2048 kB` + `ht`) |
+| **Phase 2** | `MonotonicArena` | **In Progress** | Alignment tests, overflow near `SIZE_MAX`, zero-size, exact-fit exhaustion, bulk reset, misaligned base handling, zero-syscall proof |
 | **Phase 3** | `FixedBlockPool` | Not Started | Min size/stride rounding, LIFO reuse, exhaustion, reset, debug double-free/foreign-pointer checks, typed wrapper |
 | **Phase 4** | Integration | Not Started | Shared sliced arena & separate arenas simulating a market-data cycle; clean teardown, zero leaks |
 | **Phase 5** | Correctness & Hardening | Not Started | Clean under ASan+UBSan (with manual poisoning annotations), `-Wall -Wextra -Wpedantic -Wconversion -Wshadow` |

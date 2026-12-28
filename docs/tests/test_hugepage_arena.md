@@ -72,18 +72,27 @@ return after.ru_minflt - before.ru_minflt;
 
 ---
 
-## 4. Real Measured Result (Host: `HugePages_Total = 0`)
+## 4. Real Measured Results (Both Host States Verified)
 
+### With `HugePages_Total = 0` (4 KiB Fallback)
 ```text
 minor faults (2 MiB / 4 KiB): none=512 touch=0 zero=0
-Summary: 9 passed, 1 skipped, 0 failed
+Summary: 9 passed, 1 skipped, 0 failed   # real_hugetlb_smaps skipped
 ```
 
-- **`none=512`** — matches `2 MiB / 4 KiB = 512` lazy minor page faults on first write.
-- **`touch=0 zero=0`** — proves both prefault policies move all page-table faults into `create()` (cold path).
-- **Why `test_repeated_create_destroy` took ~0.72 s:** 1,000 iterations × 2 MiB prefaulted = ~2 GiB of anonymous 4 KiB page faults and kernel zeroing.
+### With `vm.nr_hugepages = 4` (Real 2 MiB HugeTLB)
+```text
+minor faults (2 MiB / 2048 KiB): none=1 touch=0 zero=0
+[PASS] real_hugetlb_smaps
+Summary: 9 passed, 1 skipped, 0 failed   # strict_hugetlb_fails_when_unavailable skipped
+```
 
-To run test 10 against real 2 MiB HugeTLB pages:
+- **Key proof:** Touching all 512 × 4 KiB offsets lazily caused **512 minor page faults** on ordinary 4 KiB pages vs. **1 minor page fault** on a 2 MiB HugeTLB page — and **0 faults** after `TouchPages` or `ZeroFill` prefaulting.
+- **`real_hugetlb_smaps` passed** against the real kernel `/proc/self/smaps` VMA entry (`KernelPageSize: 2048 kB` and `VmFlags: ht`).
+- **Why `test_explicit_fallback` and `test_prefault_policies` were updated after the first HugeTLB run:** When huge pages *are* available, `FallbackToRegularPages` succeeds with HugeTLB first (as designed!), so those tests check the actual returned `is_huge_page()` and `page_size()` rather than hardcoding 4 KiB.
+- **Why `test_repeated_create_destroy` took ~0.72 s on 4 KiB:** 1,000 iterations × 2 MiB prefaulted = ~2 GiB of anonymous 4 KiB page faults and kernel zeroing.
+
+To re-run with real 2 MiB HugeTLB pages:
 ```bash
 sudo sysctl vm.nr_hugepages=4
 ./build/test_hugepage_arena
