@@ -1,6 +1,6 @@
 # Walkthrough: `include/hugepage_arena/hugepage_arena.hpp`
 
-> Interview-ready, line-by-line reference explaining **what** each line in [`hugepage_arena.hpp`](../include/hugepage_arena/hugepage_arena.hpp) is, **why** it exists, **what breaks without it**, and **how to defend it in an interview**.
+> Interview-ready, line-by-line reference explaining **what** each line in [`hugepage_arena.hpp`](../../include/hugepage_arena/hugepage_arena.hpp) is, **why** it exists, **what breaks without it**, and **how to defend it in an interview**.
 
 ---
 

@@ -1,6 +1,6 @@
 # Walkthrough: `tests/test_hugepage_arena.cpp`
 
-> Interview-ready reference explaining the **test harness**, **kernel verification helpers**, and **all 10 Phase 1 tests** in [`tests/test_hugepage_arena.cpp`](../tests/test_hugepage_arena.cpp).
+> Interview-ready reference explaining the **test harness**, **kernel verification helpers**, and **all 10 Phase 1 tests** in [`tests/test_hugepage_arena.cpp`](../../tests/test_hugepage_arena.cpp).
 
 ---
 

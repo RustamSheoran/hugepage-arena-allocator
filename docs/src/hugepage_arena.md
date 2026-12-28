@@ -1,6 +1,6 @@
 # Walkthrough: `src/hugepage_arena.cpp` (Complete)
 
-> Interview-ready, line-by-line reference explaining **what** each line in [`src/hugepage_arena.cpp`](../src/hugepage_arena.cpp) does, **why** it exists, **what breaks without it**, and **how to defend it in an interview**.
+> Interview-ready, line-by-line reference explaining **what** each line in [`src/hugepage_arena.cpp`](../../src/hugepage_arena.cpp) does, **why** it exists, **what breaks without it**, and **how to defend it in an interview**.
 
 ---
 

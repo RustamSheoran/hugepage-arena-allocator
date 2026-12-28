@@ -14,14 +14,14 @@ Quick checklist tracker for building the repository from start to finish. Full t
 ## Phase 1 — `HugePageArena` *(Current)*
 - [x] Create `CMakeLists.txt` (C++20, `-Wall -Wextra -Wpedantic -Wconversion -Wshadow`)
 - [x] Configure `.clang-format` (Google style, C++20, 100-col, `SeparateDefinitionBlocks: Always`) & `.clangd` (`-std=c++20`)
-- [x] Design `include/hugepage_arena/hugepage_arena.hpp` (no `<sys/mman.h>` leakage) — walkthrough: [hugepage_arena_hpp.md](hugepage_arena_hpp.md)
-- [x] Implement `src/hugepage_arena.cpp` — walkthrough: [hugepage_arena_cpp.md](hugepage_arena_cpp.md):
+- [x] Design `include/hugepage_arena/hugepage_arena.hpp` (no `<sys/mman.h>` leakage) — walkthrough: [include/hugepage_arena.md](include/hugepage_arena.md)
+- [x] Implement `src/hugepage_arena.cpp` — walkthrough: [src/hugepage_arena.md](src/hugepage_arena.md):
   - [x] Input validation (non-zero, power-of-two page size, strict multiple of page size)
   - [x] Sysfs check (`/sys/kernel/mm/hugepages/hugepages-<N>kB`) + `MAP_HUGE_*` shift
   - [x] `mmap` with `StrictHugeTLB` vs `FallbackToRegularPages` (never silent)
   - [x] Explicit prefault (`None` / `TouchPages` / `ZeroFill`) with compiler-safe touch
   - [x] Move-only RAII lifecycle (`munmap` exact `ptr_` and `mapped_size_`)
-- [x] Write `tests/test_hugepage_arena.cpp` (9 passed, 1 skipped pending reserved huge pages):
+- [x] Write `tests/test_hugepage_arena.cpp` (9 passed, 1 skipped pending reserved huge pages) — walkthrough: [tests/test_hugepage_arena.md](tests/test_hugepage_arena.md):
   - [x] Invalid inputs & unaligned sizes rejected
   - [x] `StrictHugeTLB` fails cleanly with `ENOMEM` when `HugePages_Total=0`
   - [x] `FallbackToRegularPages` succeeds and reports `is_huge_page() == false`
