@@ -13,6 +13,7 @@ Documentation mirrors the repository layout so every component's walkthrough sit
 ### `include/`
 - [include/hugepage_arena.md](include/hugepage_arena.md) — line-by-line walkthrough of `include/hugepage_arena/hugepage_arena.hpp`.
 - [include/slice.md](include/slice.md) — line-by-line walkthrough of `include/hugepage_arena/slice.hpp`.
+- [include/monotonic_arena.md](include/monotonic_arena.md) — line-by-line walkthrough of `include/hugepage_arena/monotonic_arena.hpp`.
 
 ### `src/`
 - [src/hugepage_arena.md](src/hugepage_arena.md) — line-by-line walkthrough of `src/hugepage_arena.cpp`.
