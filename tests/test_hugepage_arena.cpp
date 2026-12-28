@@ -2,7 +2,9 @@
 
 #include <cerrno>
 #include <cstddef>
+#include <cstdint>
 #include <iostream>
+#include <utility>
 
 #include "hugepage_arena/hugepage_arena.hpp"
 
@@ -129,6 +131,84 @@ bool test_explicit_fallback() {
   return true;
 }
 
+bool test_base_pointer_alignment() {
+  auto result = HugePageArena::create({
+      .size_bytes = DefaultHugePageSize,
+      .huge_page_size = DefaultHugePageSize,
+      .fallback = FallbackPolicy::FallbackToRegularPages,
+  });
+  CHECK(result);
+  CHECK(result.arena);
+
+  const auto addr = reinterpret_cast<std::uintptr_t>(result.arena.data());
+  CHECK(addr != 0);
+  CHECK(addr % result.arena.page_size() == 0);
+
+  return true;
+}
+
+bool test_move_construct_and_assign() {
+  auto res_a = HugePageArena::create({
+      .size_bytes = DefaultHugePageSize,
+      .huge_page_size = DefaultHugePageSize,
+      .fallback = FallbackPolicy::FallbackToRegularPages,
+  });
+  CHECK(res_a && res_a.arena);
+
+  HugePageArena a = std::move(res_a.arena);
+  CHECK(!res_a.arena);
+  CHECK(res_a.arena.data() == nullptr);
+  CHECK(res_a.arena.size() == 0);
+  CHECK(res_a.arena.page_size() == 0);
+  CHECK(!res_a.arena.is_huge_page());
+
+  std::byte* ptr_a = a.data();
+  const std::size_t page_a = a.page_size();
+  const bool huge_a = a.is_huge_page();
+  ptr_a[0] = std::byte{0x42};
+
+  // Move-construct b from a.
+  HugePageArena b(std::move(a));
+  CHECK(b);
+  CHECK(b.data() == ptr_a);
+  CHECK(b.size() == DefaultHugePageSize);
+  CHECK(b.page_size() == page_a);
+  CHECK(b.is_huge_page() == huge_a);
+  CHECK(b.data()[0] == std::byte{0x42});
+
+  CHECK(!a);
+  CHECK(a.data() == nullptr);
+  CHECK(a.size() == 0);
+  CHECK(a.page_size() == 0);
+  CHECK(!a.is_huge_page());
+
+  // Move-assign c over live b (must unmap b's old mapping before taking c's).
+  auto res_c = HugePageArena::create({
+      .size_bytes = DefaultHugePageSize,
+      .huge_page_size = DefaultHugePageSize,
+      .fallback = FallbackPolicy::FallbackToRegularPages,
+  });
+  CHECK(res_c && res_c.arena);
+
+  HugePageArena c = std::move(res_c.arena);
+  std::byte* ptr_c = c.data();
+  ptr_c[0] = std::byte{0x99};
+
+  b = std::move(c);
+  CHECK(b);
+  CHECK(b.data() == ptr_c);
+  CHECK(b.size() == DefaultHugePageSize);
+  CHECK(b.data()[0] == std::byte{0x99});
+
+  CHECK(!c);
+  CHECK(c.data() == nullptr);
+  CHECK(c.size() == 0);
+  CHECK(c.page_size() == 0);
+  CHECK(!c.is_huge_page());
+
+  return true;
+}
+
 struct TestCase {
   const char* name;
   bool (*fn)();
@@ -142,6 +222,8 @@ int main() {
       {"unsupported_size_fails_even_with_fallback", test_unsupported_size_fails_even_with_fallback},
       {"strict_hugetlb_fails_when_unavailable", test_strict_hugetlb_fails_when_unavailable},
       {"explicit_fallback", test_explicit_fallback},
+      {"base_pointer_alignment", test_base_pointer_alignment},
+      {"move_construct_and_assign", test_move_construct_and_assign},
   };
 
   int failures = 0;
