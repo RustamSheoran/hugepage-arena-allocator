@@ -7,16 +7,16 @@
 ## 1. Core Design (Decisions #5A, #6B, #7B)
 
 - **Intrusive `uint32_t` index free list (#6B):** Empty slots store the index of the next free slot inside their own first 4 bytes (`InvalidIndex = UINT32_MAX`). Half the minimum block size of `void*` (4 B vs 8 B), position-independent / relocatable, trivial bounds check, and matches `itch-xsk`'s 32-bit `OrderNode` slab indices directly.
-- **Lazy high-water mark (#7B):** O(1) construction (no loop threading millions of slots). Fresh indices `0..capacity-1` are bumped sequentially until needed; freed indices are recycled **LIFO** (cache-hot!) from `free_head_`. Safe because `HugePageArena` prefaults upfront (#3C).
+- **Lazy high-water mark (#7B):** O(1) construction (no loop threading millions of slots). Fresh indices `0..capacity-1` are bumped sequentially until needed; freed indices are recycled **LIFO** (cache-hot.) from `free_head_`. Safe because `HugePageArena` prefaults upfront (#3C).
 - **Debug checks, zero-overhead Release (#5A):** `#ifndef NDEBUG` validates bounds, alignment, foreign pointers, and double-frees; Release builds compile all checks out completely.
 - **Non-owning & decoupled:** Operates on any `std::span<std::byte>` with zero OS headers.
 
 ---
 
-## 2. Constructor & Stride Math (Lines 32–67)
+## 2. Constructor & Stride Math (Lines 32-67)
 
 ```cpp
-// Lines 39–48
+// Lines 39-48
 const std::size_t effective_align = std::max(block_alignment, alignof(std::uint32_t));
 const std::size_t min_size = std::max(block_size, sizeof(std::uint32_t));
 
@@ -36,18 +36,18 @@ const std::size_t stride = min_size + stride_pad;
 
 ---
 
-## 3. Move-Only Lifecycle & Footprint (Lines 69–102, 249–271)
+## 3. Move-Only Lifecycle & Footprint (Lines 69-102, 249-271)
 
 - Copy is `= delete` (two pools sharing the same `base_` and independent free lists would corrupt memory immediately).
 - Move constructor & move assignment transfer all 8 fields and call `clear_state()` on the moved-from pool (self-move guarded via `if (this == &other)`).
-- Total object size: 48 bytes (fits inside one 64-byte cache line!).
+- Total object size: 48 bytes (fits inside one 64-byte cache line.).
 
 ---
 
-## 4. Index API — `allocate_index`, `deallocate_index`, `at` (Lines 106–143)
+## 4. Index API - `allocate_index`, `deallocate_index`, `at` (Lines 106-143)
 
 ```cpp
-// Lines 106–121
+// Lines 106-121
   [[nodiscard]] std::uint32_t allocate_index() noexcept {
     if (free_head_ != InvalidIndex) {
       const std::uint32_t idx = free_head_;
@@ -72,24 +72,24 @@ const std::size_t stride = min_size + stride_pad;
 
 ---
 
-## 5. Pointer API — `allocate` & `deallocate` (Lines 146–170)
+## 5. Pointer API - `allocate` & `deallocate` (Lines 146-170)
 
 - `allocate()` calls `allocate_index()` and returns `nullptr` on `InvalidIndex`, otherwise `at(idx)`.
 - `deallocate(void* ptr)`:
   - Safe no-op on `nullptr`.
-  - Computes offset using **`std::uintptr_t` subtraction** (`addr - base_addr`) instead of raw pointer subtraction — subtracting unrelated pointers is UB in C++ even in Debug builds!
+  - Computes offset using **`std::uintptr_t` subtraction** (`addr - base_addr`) instead of raw pointer subtraction - subtracting unrelated pointers is UB in C++ even in Debug builds.
   - Debug asserts verify `base_ != nullptr`, `addr >= base_addr`, `offset % stride_ == 0`, and `offset / stride_ < next_unused_`.
 
 ---
 
-## 6. `reset()` (Lines 173–177)
+## 6. `reset()` (Lines 173-177)
 
 - O(1): sets `next_unused_ = 0`, `free_head_ = InvalidIndex`, `used_ = 0`.
 - Does **not** invoke destructors (callers must destroy non-trivial objects explicitly before calling `reset()`).
 
 ---
 
-## 7. Typed Object Helpers — `create<T>` & `destroy` (Lines 181–212)
+## 7. Typed Object Helpers - `create<T>` & `destroy` (Lines 181-212)
 
 - `create<T>(Args&&...)`:
   - Returns `nullptr` (without allocating) if `sizeof(T) > block_size_` or `alignof(T) > block_alignment_` in both Debug and Release builds.
@@ -100,10 +100,10 @@ const std::size_t stride = min_size + stride_pad;
 
 ---
 
-## 8. Strict-Aliasing-Safe Free-List Links (Lines 225–247)
+## 8. Strict-Aliasing-Safe Free-List Links (Lines 225-247)
 
 ```cpp
-// Lines 227–235
+// Lines 227-235
   [[nodiscard]] std::uint32_t read_next(std::uint32_t idx) const noexcept {
     std::uint32_t next = InvalidIndex;
     std::memcpy(&next, base_ + static_cast<std::size_t>(idx) * stride_, sizeof(next));
@@ -117,7 +117,7 @@ const std::size_t stride = min_size + stride_pad;
 
 - Avoids strict-aliasing / object-lifetime UB from dereferencing `*reinterpret_cast<std::uint32_t*>(slot)` on raw `std::byte` storage.
 - Compiles to a single 32-bit `mov` load/store under `-O2`.
-- `is_in_free_list` (lines 238–247) is compiled **only** under `#ifndef NDEBUG` and caps traversal at `steps <= capacity_` so even a corrupted cycle cannot hang forever.
+- `is_in_free_list` (lines 238-247) is compiled **only** under `#ifndef NDEBUG` and caps traversal at `steps <= capacity_` so even a corrupted cycle cannot hang forever.
 
 ---
 

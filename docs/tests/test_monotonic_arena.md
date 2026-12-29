@@ -9,7 +9,7 @@
 - Uses the same zero-dependency `CHECK` macro as `test_hugepage_arena.cpp` (works in both Debug and Release builds, unlike `assert()`).
 - Tracks `std::size_t passed` and `std::size_t failures` (no signed/unsigned mixing).
 - Compiled in `CMakeLists.txt` with **`-Wsign-conversion`** enabled in addition to `-Wall -Wextra -Wpedantic -Wconversion -Wshadow`.
-- All tests run on stack-allocated `std::array<std::byte, ...>` buffers — proving `MonotonicArena` and `slice_aligned` are completely decoupled from `HugePageArena` and `mmap`, and ready for full ASan/UBSan coverage in Phase 5.
+- All tests run on stack-allocated `std::array<std::byte, ...>` buffers - proving `MonotonicArena` and `slice_aligned` are completely decoupled from `HugePageArena` and `mmap`, and ready for full ASan/UBSan coverage in Phase 5.
 
 ---
 

@@ -183,7 +183,7 @@ void bench_bump_allocators(double cyc_per_ns) {
     print_row("std::pmr::monotonic_buffer", samples, cyc_per_ns);
   }
 
-  // 3. std::malloc(64) — warmed with all 100k live allocations touched & freed
+  // 3. std::malloc(64) - warmed with all 100k live allocations touched & freed
   //    with M_TRIM_THRESHOLD=-1 so glibc retains the prefaulted heap pages.
   {
     samples.clear();

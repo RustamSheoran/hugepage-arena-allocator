@@ -10,7 +10,7 @@
 // Line 1
 #pragma once
 
-// Lines 3–4
+// Lines 3-4
 #include <cstddef>
 #include <span>
 ```
@@ -19,9 +19,9 @@
 - **`#include <cstddef>`:** Brings in `std::size_t` (unsigned size/byte count) and `std::byte` (raw memory byte without accidental arithmetic or `char` string semantics).
 - **`#include <span>`:** C++20 non-owning `(pointer, length)` view. Lets us hand out memory safely without loose pointer/size pairs.
 - **What is intentionally *missing*:**
-  - No `<sys/mman.h>` / `<linux/mman.h>` — OS headers and macros stay strictly inside `src/hugepage_arena.cpp` so downstream consumers compile faster and stay clean.
-  - No `<iostream>`, `<string>`, or `<vector>` — zero unnecessary compile bloat, zero `std::ios_base::Init` static initializers, zero hidden heap allocations.
-- **Design note:** Header hygiene — every include is directly used by the public interface, and platform syscalls are hidden behind the `.cpp` boundary.
+  - No `<sys/mman.h>` / `<linux/mman.h>` - OS headers and macros stay strictly inside `src/hugepage_arena.cpp` so downstream consumers compile faster and stay clean.
+  - No `<iostream>`, `<string>`, or `<vector>` - zero unnecessary compile bloat, zero `std::ios_base::Init` static initializers, zero hidden heap allocations.
+- **Design note:** Header hygiene - every include is directly used by the public interface, and platform syscalls are hidden behind the `.cpp` boundary.
 
 ---
 
@@ -47,20 +47,20 @@ inline constexpr std::size_t DefaultHugePageSize = 2ULL * 1024ULL * 1024ULL;
 ## 3. Configuration Enums (`enum class`)
 
 ```cpp
-// Lines 10–13
+// Lines 10-13
 enum class FallbackPolicy {
   StrictHugeTLB,
   FallbackToRegularPages,
 };
 
-// Lines 15–19
+// Lines 15-19
 enum class PrefaultPolicy {
   None,
   TouchPages,
   ZeroFill,
 };
 
-// Lines 21–27
+// Lines 21-27
 enum class ArenaErrorCode {
   Ok,
   InvalidSize,
@@ -80,20 +80,20 @@ enum class ArenaErrorCode {
   - `TouchPages`: write 1 byte per page at startup (forces page-table install; Linux already zeroes anonymous pages on fault).
   - `ZeroFill`: write `0` across every byte (also warms pages and explicitly zeroes).
 - **`ArenaErrorCode`:** Distinguishes programmer/config errors (`InvalidSize`, `InvalidPageSize`, `UnsupportedHugePageSize`) from OS runtime errors (`MappingFailed`).
-- **Design note:** Explicit policies prevent silent performance cliffs — e.g., never silently treating 4 KiB pages as huge pages.
+- **Design note:** Explicit policies prevent silent performance cliffs - e.g. never silently treating 4 KiB pages as huge pages.
 
 ---
 
 ## 4. Error & Options Structs
 
 ```cpp
-// Lines 29–32
+// Lines 29-32
 struct ArenaError {
   ArenaErrorCode code = ArenaErrorCode::Ok;
   int sys_errno = 0;
 };
 
-// Lines 34–39
+// Lines 34-39
 struct CreateOptions {
   std::size_t size_bytes = 0;
   std::size_t huge_page_size = DefaultHugePageSize;
@@ -122,10 +122,10 @@ struct CreateResult;
 
 ---
 
-## 6. `HugePageArena` — Lifecycle & Ownership (Move-Only RAII)
+## 6. `HugePageArena` - Lifecycle & Ownership (Move-Only RAII)
 
 ```cpp
-// Lines 43–52
+// Lines 43-52
 class HugePageArena {
  public:
   HugePageArena() noexcept = default;
@@ -143,22 +143,22 @@ Think of `HugePageArena` as a **unique ownership receipt** for one `mmap` region
 - **`HugePageArena() noexcept = default;`**
   Creates an empty, unmapped handle using the default member initializers (`nullptr`, `0`, `0`, `false`). Needed so `CreateResult` can hold an empty arena on failure.
 - **`~HugePageArena() noexcept;`**
-  Destructor — declared here, defined in `.cpp` (because it calls `munmap`). Calls `munmap` automatically when the object leaves scope (RAII). Marked `noexcept` because throwing from destructors risks `std::terminate`.
+  Destructor - declared here, defined in `.cpp` (because it calls `munmap`). Calls `munmap` automatically when the object leaves scope (RAII). Marked `noexcept` because throwing from destructors risks `std::terminate`.
 - **`= delete` on copy constructor & copy assignment:**
   Forbids `HugePageArena b = a;` at compile time.
-  - **What breaks without this:** The compiler generates a shallow copy of `data_`, so **both** objects own the same pointer and call `munmap` on it twice (double-unmap bug / `EINVAL` / unmapping a newly reused address!).
+  - **What breaks without this:** The compiler generates a shallow copy of `data_`, so **both** objects own the same pointer and call `munmap` on it twice (double-unmap bug / `EINVAL` / unmapping a newly reused address.).
 - **Move constructor & move assignment (`&&`):**
   Transfers ownership from `other` to `this` and resets `other` to empty (`nullptr`, `0`, `0`, `false`).
-  - Move assignment must also guard against self-move and `munmap` any existing mapping in `this` *before* overwriting `data_` (otherwise it leaks kernel huge pages until process exit!).
+  - Move assignment must also guard against self-move and `munmap` any existing mapping in `this` *before* overwriting `data_` (otherwise it leaks kernel huge pages until process exit.).
   - Marked `noexcept` so standard containers and callers can rely on non-throwing moves.
-- **Design note:** Rule of Five — a custom destructor for an OS resource requires deleting copy operations and defining move operations (or using a unique handle wrapper).
+- **Design note:** Rule of Five - a custom destructor for an OS resource requires deleting copy operations and defining move operations (or using a unique handle wrapper).
 
 ---
 
 ## 7. Static Factory Method
 
 ```cpp
-// Lines 54–55
+// Lines 54-55
   [[nodiscard]] static CreateResult create(
       const CreateOptions& options) noexcept;
 ```
@@ -176,7 +176,7 @@ Think of `HugePageArena` as a **unique ownership receipt** for one `mmap` region
 ## 8. Read-Only Accessors
 
 ```cpp
-// Lines 57–71
+// Lines 57-71
   [[nodiscard]] std::byte* data() noexcept { return data_; }
   [[nodiscard]] const std::byte* data() const noexcept { return data_; }
 
@@ -199,20 +199,20 @@ Think of `HugePageArena` as a **unique ownership receipt** for one `mmap` region
   - `const` arena returns read-only `const std::byte*`.
 - **`bytes()` (two overloads):**
   - Returns `std::span<std::byte>` (`{data_, size_}`), carrying both pointer and length together.
-  - This is the exact boundary handed into `MonotonicArena` and `FixedBlockPool` — keeping both allocators completely decoupled from `HugePageArena` and `mmap`.
+  - This is the exact boundary handed into `MonotonicArena` and `FixedBlockPool` - keeping both allocators completely decoupled from `HugePageArena` and `mmap`.
 - **`size()`, `page_size()`, `is_huge_page()`:**
   - Exposes the *actual* mapping facts (never lying about whether HugeTLB succeeded).
-  - Intentionally **no** `used()` / `utilization()` here — tracking allocations belongs in the allocator layer, not the OS mapping owner.
+  - Intentionally **no** `used()` / `utilization()` here - tracking allocations belongs in the allocator layer, not the OS mapping owner.
 - **`explicit operator bool()`:**
   - Allows `if (arena)` cleanly.
-  - `explicit` prevents accidental implicit conversion to `bool`/`int` (e.g., `arena == 1` or `arena + 5` won't compile).
+  - `explicit` prevents accidental implicit conversion to `bool`/`int` (e.g. `arena == 1` or `arena + 5` won't compile).
 
 ---
 
 ## 9. Private Constructor & State
 
 ```cpp
-// Lines 73–80
+// Lines 73-80
  private:
   HugePageArena(std::byte* data, std::size_t size, std::size_t page_size,
                 bool is_huge_page) noexcept;
@@ -226,10 +226,10 @@ Think of `HugePageArena` as a **unique ownership receipt** for one `mmap` region
 
 - **Private constructor:** Only `HugePageArena::create()` can construct a mapped instance. External callers cannot pass an arbitrary pointer and pretend `HugePageArena` owns it.
 - **4 member variables (complete object state = 25 bytes, padded to 32 bytes):**
-  - `data_` — exact base pointer returned by `mmap` (must be passed unchanged to `munmap`).
-  - `size_` — exact byte length passed to `mmap` (must be passed unchanged to `munmap`).
-  - `page_size_` — actual backing page size (`2 MiB`, `1 GiB`, or `4096` on fallback).
-  - `is_huge_page_` — `true` only when `MAP_HUGETLB` actually succeeded.
+  - `data_` - exact base pointer returned by `mmap` (must be passed unchanged to `munmap`).
+  - `size_` - exact byte length passed to `mmap` (must be passed unchanged to `munmap`).
+  - `page_size_` - actual backing page size (`2 MiB`, `1 GiB`, or `4096` on fallback).
+  - `is_huge_page_` - `true` only when `MAP_HUGETLB` actually succeeded.
 - **Default member initializers (`= nullptr`, `= 0`, `= false`):** Guarantees a valid empty state and keeps `HugePageArena() noexcept = default;` completely safe.
 
 ---
@@ -237,7 +237,7 @@ Think of `HugePageArena` as a **unique ownership receipt** for one `mmap` region
 ## 10. `CreateResult`
 
 ```cpp
-// Lines 83–90
+// Lines 83-90
 struct CreateResult {
   HugePageArena arena{};
   ArenaError error{};
@@ -289,6 +289,6 @@ std::span<std::byte> region = arena.bytes();
 4. **Why doesn't `HugePageArena` have a `used()` method?**
    Separation of responsibilities: `HugePageArena` only owns the OS mapping; `MonotonicArena` and `FixedBlockPool` track allocation utilization over a non-owning `std::span<std::byte>`.
 5. **Why does `HugePageArena` expose `is_huge_page()` and `page_size()`?**
-   So callers and tests never blindly assume HugeTLB succeeded when fallback is enabled—and can verify against `/proc/self/smaps`.
+   So callers and tests never blindly assume HugeTLB succeeded when fallback is enabled - and can verify against `/proc/self/smaps`.
 6. **Why make `PrefaultPolicy::TouchPages` the default instead of `None`?**
-   `mmap(..., MAP_HUGETLB)` reserves huge pages at mapping time, but physical backing is still faulted in on first touch. Defaulting to `TouchPages` moves those minor page faults to startup (cold path) instead of the hot path.
+   `mmap(... MAP_HUGETLB)` reserves huge pages at mapping time, but physical backing is still faulted in on first touch. Defaulting to `TouchPages` moves those minor page faults to startup (cold path) instead of the hot path.

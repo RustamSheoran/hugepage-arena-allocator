@@ -1,4 +1,4 @@
-# Correctness, Hardening & Diagnostics (Phase 5)
+# Correctness, Hardening & Diagnostics
 
 This document records the build configurations, compiler warning policy, sanitizer results, `MAP_HUGETLB` tooling limitations, and `gdb` / `objdump` commands for `hugepage-arena-allocator`.
 
@@ -6,7 +6,7 @@ This document records the build configurations, compiler warning policy, sanitiz
 
 ## 1. Compiler Flags & Why Not `-Ofast`
 
-- **Warnings (all targets — library and every test):**
+- **Warnings (all targets - library and every test):**
   `-Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Wshadow`
   - Note: GCC's `-Wconversion` does **not** include `-Wsign-conversion` for C++, so `-Wsign-conversion` is enabled explicitly.
 - **Optimization (`Release`):** CMake `Release` uses **`-O3 -DNDEBUG`**.
@@ -59,12 +59,12 @@ minor faults (2 MiB / 2048 KiB): none=65 touch=63 zero=0
 ```
 
 Why? **Exact math:**
-- ASan maintains **1 byte of shadow memory per 8 bytes of application memory** (`2 MiB / 8 = 256 KiB = 64 × 4 KiB` shadow pages).
+- ASan maintains **1 byte of shadow memory per 8 bytes of application memory** (`2 MiB / 8 = 256 KiB = 64 x 4 KiB` shadow pages).
 - `PrefaultPolicy::None`: `1` HugeTLB fault + `64` ASan shadow-page faults = **`65`**.
-- `PrefaultPolicy::TouchPages`: writes 1 byte per 2 MiB, faulting the 1 HugeTLB page + **1** shadow page during `create()`, leaving **`63`** shadow pages unfaulted until the test loop checks every 4 KiB offset!
+- `PrefaultPolicy::TouchPages`: writes 1 byte per 2 MiB, faulting the 1 HugeTLB page + **1** shadow page during `create()`, leaving **`63`** shadow pages unfaulted until the test loop checks every 4 KiB offset.
 - `PrefaultPolicy::ZeroFill`: ASan's intercepted `memset` checks all 64 shadow pages during `create()`, leaving **`0`**.
 
-Because of this, `test_prefault_policies` relaxes the `TouchPages` minor-fault bound under AddressSanitizer (or skips the strict fault-count assertion when `__SANITIZE_ADDRESS__` is defined) — real kernel minor-fault verification always runs in **non-sanitized** Debug and Release builds.
+Because of this, `test_prefault_policies` relaxes the `TouchPages` minor-fault bound under AddressSanitizer (or skips the strict fault-count assertion when `__SANITIZE_ADDRESS__` is defined) - real kernel minor-fault verification always runs in **non-sanitized** Debug and Release builds.
 
 ### Intra-Arena Out-of-Bounds Visibility
 - **AddressSanitizer (ASan):** Automatically instruments stack variables, globals, and `malloc`/`free`. It does **not** automatically place redzones around individual objects inside a raw `mmap` / `MAP_HUGETLB` slab.
@@ -76,7 +76,7 @@ Because of this, `test_prefault_policies` relaxes the `TouchPages` minor-fault b
 
 ## 5. `gdb` & Assembly Inspection (`objdump`)
 
-Both `gdb` (18.1) and `objdump` (2.47) are already installed — zero extra setup required.
+Both `gdb` (18.1) and `objdump` (2.47) are already installed - zero extra setup required.
 
 ### Quick `gdb` Session
 ```bash

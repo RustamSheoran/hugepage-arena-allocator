@@ -4,10 +4,10 @@
 
 ---
 
-## 1. Includes & Constants (Lines 1–11)
+## 1. Includes & Constants (Lines 1-11)
 
 ```cpp
-// Lines 1–11
+// Lines 1-11
 #pragma once
 
 #include <bit>
@@ -30,10 +30,10 @@ inline constexpr std::size_t CachePairSize = 128;
 
 ---
 
-## 2. `align_padding` (Lines 15–21)
+## 2. `align_padding` (Lines 15-21)
 
 ```cpp
-// Lines 15–21
+// Lines 15-21
 [[nodiscard]] inline std::size_t align_padding(const void* ptr,
                                                std::size_t alignment) noexcept {
   const auto addr = reinterpret_cast<std::uintptr_t>(ptr);
@@ -44,20 +44,20 @@ inline constexpr std::size_t CachePairSize = 128;
 ```
 
 - **Why a shared helper:** Both `slice_aligned` and `MonotonicArena::allocate` need the exact same math. Keeping it here avoids duplicating subtle bit arithmetic.
-- **Why align the *pointer address* (`ptr`) instead of an offset:** Aligning an offset from a misaligned base produces a misaligned pointer! For example, if `ptr == 0x1003` and `alignment == 64`, `remainder = 3` and `padding = 61`, advancing to `0x1040` (truly 64-byte aligned).
+- **Why align the *pointer address* (`ptr`) instead of an offset:** Aligning an offset from a misaligned base produces a misaligned pointer. For example, if `ptr == 0x1003` and `alignment == 64`, `remainder = 3` and `padding = 61`, advancing to `0x1040` (truly 64-byte aligned).
 - **Why `addr & (alignment - 1)` works:** When `alignment` is a power of two (`2^k`), `alignment - 1` is a bitmask of the lowest `k` bits, so bitwise AND equals `addr % alignment` with zero division instruction.
 - **Why `(remainder == 0) ? 0 : (alignment - remainder)`:**
-  - If already aligned (`remainder == 0`), adds `0` bytes (never wastes a full `alignment` bytes!).
+  - If already aligned (`remainder == 0`), adds `0` bytes (never wastes a full `alignment` bytes.).
   - Otherwise computes the exact forward distance without adding `addr + alignment - 1` (which can overflow near `UINTPTR_MAX`).
 - **Precondition:** Caller **must** check `std::has_single_bit(alignment)` first (`alignment == 0` would underflow `alignment - 1` to `SIZE_MAX`; non-power-of-two breaks the bitmask equivalence to modulo).
 - **`inline`:** Required when defining a non-template function inside a header included by multiple `.cpp` files (prevents multiple-definition linker errors).
 
 ---
 
-## 3. `slice_aligned` (Lines 27–42)
+## 3. `slice_aligned` (Lines 27-42)
 
 ```cpp
-// Lines 27–42
+// Lines 27-42
 [[nodiscard]] inline std::span<std::byte> slice_aligned(
     std::span<std::byte>& remaining, std::size_t size,
     std::size_t alignment = CacheLineSize) noexcept {
@@ -77,11 +77,11 @@ inline constexpr std::size_t CachePairSize = 128;
 ```
 
 - **Line 30:** Rejects `size == 0` (consistent with Decision #4A), invalid alignment, and empty input before touching `remaining.data()`.
-- **Lines 34–37 (overflow-safe bounds check):**
+- **Lines 34-37 (overflow-safe bounds check):**
   - First verifies `padding <= remaining.size()` so `remaining.size() - padding` **cannot underflow**.
   - Then verifies `size <= remaining.size() - padding` instead of `padding + size <= remaining.size()` (which wraps around when `size` is near `SIZE_MAX`!).
   - Returns `{}` and leaves `remaining` **completely unchanged** on failure (strong exception/state guarantee).
-- **Lines 39–41:**
+- **Lines 39-41:**
   - `remaining.subspan(padding, size)` returns the aligned sub-region of length `size`.
   - `remaining.subspan(padding + size)` advances `remaining` past the carved region (addition is guaranteed overflow-free because lines 35 proved `padding + size <= remaining.size()`).
   - *Note:* Any alignment padding bytes skipped at the front stay unused between the previous end and the new slice start.

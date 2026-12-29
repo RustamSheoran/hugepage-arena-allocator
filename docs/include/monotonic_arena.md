@@ -4,10 +4,10 @@
 
 ---
 
-## 1. Includes & Header Hygiene (Lines 1–7)
+## 1. Includes & Header Hygiene (Lines 1-7)
 
 ```cpp
-// Lines 1–7
+// Lines 1-7
 #pragma once
 
 #include <bit>
@@ -23,10 +23,10 @@
 
 ---
 
-## 2. Ownership & Move-Only Lifecycle (Lines 17–51)
+## 2. Ownership & Move-Only Lifecycle (Lines 17-51)
 
 ```cpp
-// Lines 19–25
+// Lines 19-25
   MonotonicArena() noexcept = default;
 
   explicit MonotonicArena(std::span<std::byte> region) noexcept
@@ -36,18 +36,18 @@
   ~MonotonicArena() noexcept = default;
 ```
 
-- **Non-owning:** Destructor is `= default` — does **not** call `munmap` or `free`. The caller (`HugePageArena` or owning buffer) manages memory lifetime.
+- **Non-owning:** Destructor is `= default` - does **not** call `munmap` or `free`. The caller (`HugePageArena` or owning buffer) manages memory lifetime.
 - **`explicit`:** Prevents accidental implicit conversions from a `std::span<std::byte>` into a `MonotonicArena`.
-- **Copy deleted (lines 27–28):** Two `MonotonicArena` objects holding the same `base_` with independent `offset_` cursors would silently overwrite each other's allocations.
-- **Move constructor & move assignment (lines 30–51):** Transfers `(base_, capacity_, offset_)` and resets `other` to `(nullptr, 0, 0)`. Self-move guarded via `if (this == &other) return *this;`.
+- **Copy deleted (lines 27-28):** Two `MonotonicArena` objects holding the same `base_` with independent `offset_` cursors would silently overwrite each other's allocations.
+- **Move constructor & move assignment (lines 30-51):** Transfers `(base_, capacity_, offset_)` and resets `other` to `(nullptr, 0, 0)`. Self-move guarded via `if (this == &other) return *this;`.
 - **3-word footprint (24 bytes):** `base_` (8 B), `capacity_` (8 B), `offset_` (8 B). Fits cleanly in half a cache line.
 
 ---
 
-## 3. `allocate` — Line by Line (Lines 56–76)
+## 3. `allocate` - Line by Line (Lines 56-76)
 
 ```cpp
-// Lines 56–76
+// Lines 56-76
   [[nodiscard]] void* allocate(
       std::size_t size,
       std::size_t alignment = alignof(std::max_align_t)) noexcept {
@@ -72,16 +72,16 @@
 ```
 
 1. **Line 59:** Returns `nullptr` without modifying `offset_` if `size == 0` (Decision #4A) or `alignment` is not a non-zero power of two (`std::has_single_bit`).
-2. **Lines 63–66 (`if (size > avail)`):**
+2. **Lines 63-66 (`if (size > avail)`):**
    - `avail = capacity_ - offset_` never underflows (invariant: `offset_ <= capacity_`).
    - Checking `size > avail` **before** calling `align_padding(base_ + offset_, alignment)` solves two problems at once:
      - Short-circuits empty/exhausted arenas and `SIZE_MAX` requests immediately.
      - Guarantees `avail >= size >= 1`, so `base_ != nullptr` and `base_ + offset_` is strictly valid.
-3. **Lines 68–71 (`padding > avail - size`):**
+3. **Lines 68-71 (`padding > avail - size`):**
    - Calls `align_padding` on the real pointer address (`base_ + offset_`), so misaligned base spans still produce properly aligned pointers.
    - Because `size <= avail` was already verified on line 64, `avail - size` cannot underflow.
    - Comparing `padding > avail - size` is mathematically identical to `padding + size > avail` with **zero overflow risk** (even when `alignment = 1ULL << 63`).
-4. **Lines 73–75:** Returns `base_ + offset_ + padding` and advances `offset_` by `padding + size` (guaranteed overflow-free).
+4. **Lines 73-75:** Returns `base_ + offset_ + padding` and advances `offset_` by `padding + size` (guaranteed overflow-free).
 
 ---
 
@@ -99,7 +99,7 @@
 
 ---
 
-## 5. Accessors & Private State (Lines 81–94)
+## 5. Accessors & Private State (Lines 81-94)
 
 - `used()` -> `offset_`
 - `remaining()` -> `capacity_ - offset_`
@@ -120,7 +120,7 @@ _Z11bench_resetRN14hugepage_arena14MonotonicArenaE:
 ```
 
 - `reset()` compiles to **2 instructions** (`movq` + `ret`).
-- `allocate(64, 64)` compiles to pure register arithmetic (`subq`, `cmpq`, `leaq`, `andl`, `movq`, `ret`) — **zero `call` instructions, zero `syscall` instructions, zero locks, zero per-object metadata headers**.
+- `allocate(64, 64)` compiles to pure register arithmetic (`subq`, `cmpq`, `leaq`, `andl`, `movq`, `ret`) - **zero `call` instructions, zero `syscall` instructions, zero locks, zero per-object metadata headers**.
 
 ---
 
@@ -135,4 +135,4 @@ _Z11bench_resetRN14hugepage_arena14MonotonicArenaE:
 4. **Why is `MonotonicArena` not a drop-in replacement for `malloc`?**
    It cannot free individual objects out of order. It trades arbitrary lifetime flexibility for O(1) allocation, zero fragmentation, zero metadata overhead, and O(1) bulk reset.
 5. **Where does `MonotonicArena` beat `std::pmr::monotonic_buffer_resource`?**
-   To be measured honestly in Phase 6 — no virtual dispatch (`memory_resource` uses virtual `do_allocate`), no upstream growth fallback checks, and full control over backing HugeTLB memory.
+   To be measured honestly in Phase 6 - no virtual dispatch (`memory_resource` uses virtual `do_allocate`), no upstream growth fallback checks, and full control over backing HugeTLB memory.

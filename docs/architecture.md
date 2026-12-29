@@ -1,6 +1,6 @@
-# hugepage-arena-allocator — Architecture Blueprint
+# hugepage-arena-allocator - Architecture Blueprint
 
-> **Status:** Complete (`v1.0.0`) — Implemented, hardened, and benchmarked  
+> **Status:** Complete (`v1.0.0`) - Implemented, hardened, and benchmarked  
 > **Target:** Linux x86-64, C++20, single-threaded deterministic low-latency workloads  
 > **Host baseline (recorded 2026-12-28):** Linux `7.3.10-6-omarchy x86_64`, `g++ (GCC) 16.2.1`, supported huge page sizes `2048kB` (2 MiB) and `1048576kB` (1 GiB), `Hugepagesize: 2048 kB`, `HugePages_Total: 0`, `HugePages_Free: 0`.
 
@@ -8,7 +8,7 @@
 
 ## 1. Project Objective and Intended Use
 
-A custom C++20 memory allocation stack on Linux x86-64 for workloads where **predictable latency, low allocation overhead, zero steady-state syscalls, and reduced dTLB pressure** matter more than general-purpose flexibility—specifically patterns like a market-data or frame-processing loop:
+A custom C++20 memory allocation stack on Linux x86-64 for workloads where **predictable latency, low allocation overhead, zero steady-state syscalls, and reduced dTLB pressure** matter more than general-purpose flexibility - specifically patterns like a market-data or frame-processing loop:
 
 - **Short-lived scratch data** created during a processing cycle and discarded all at once (`MonotonicArena`).
 - **Fixed-size, longer-lived objects** allocated and recycled individually out of order (`FixedBlockPool`).
@@ -21,7 +21,7 @@ This is *not* a drop-in replacement for `malloc`. Its value comes from exploitin
 ## 2. Review of Technical Assumptions
 
 1. **`HugePageArena` exposing "utilization" is a design smell.**
-   If `HugePageArena` owns an `mmap` region and hands memory to `MonotonicArena` and `FixedBlockPool`, it cannot know how many bytes those allocators have actually used without coupling itself upward to them—or acting as a bump allocator itself. Keep utilization tracking in the allocators (`MonotonicArena`, `FixedBlockPool`), not the OS mapping owner.
+   If `HugePageArena` owns an `mmap` region and hands memory to `MonotonicArena` and `FixedBlockPool`, it cannot know how many bytes those allocators have actually used without coupling itself upward to them - or acting as a bump allocator itself. Keep utilization tracking in the allocators (`MonotonicArena`, `FixedBlockPool`), not the OS mapping owner.
 
 2. **Explicit HugeTLB pages are stricter than `mmap` on 4 KiB pages.**
    - `mmap` length *and* `munmap` length must be exact multiples of the huge page size; `munmap` on a HugeTLB mapping fails with `EINVAL` otherwise.
@@ -47,7 +47,7 @@ This is *not* a drop-in replacement for `malloc`. Its value comes from exploitin
    Allocators return raw storage, not live objects. For non-trivial types, `MonotonicArena::reset()` cannot run destructors automatically without tracking them (which breaks O(1) reset and adds metadata overhead). For `FixedBlockPool`, raw memory block management (`allocate`/`deallocate`) and typed object lifetimes (`create<T>`/`destroy`) should stay cleanly layered.
 
 7. **2 MiB pages do not automatically mean better performance.**
-   If a workload's working set fits inside the CPU's L1/L2 4 KiB dTLB reach, HugeTLB won't help—and could even look slightly worse on microarchitectures with fewer large-page L1 dTLB entries. Benchmarks must sweep working-set sizes from KiB to hundreds of MiB.
+   If a workload's working set fits inside the CPU's L1/L2 4 KiB dTLB reach, HugeTLB won't help - and could even look slightly worse on microarchitectures with fewer large-page L1 dTLB entries. Benchmarks must sweep working-set sizes from KiB to hundreds of MiB.
 
 ---
 
@@ -55,22 +55,27 @@ This is *not* a drop-in replacement for `malloc`. Its value comes from exploitin
 
 **Core principle:** `MonotonicArena` and `FixedBlockPool` do **not** depend on `HugePageArena`.
 
-```
-OS / Kernel (Linux HugeTLB subsystem)
-                 |
-                 v
-          HugePageArena            (owns mmap/munmap lifecycle, page size, fallback policy)
-                 |
-                 |  exposes raw non-owning memory region: (data, capacity, page_size)
-                 |
-       +---------+---------+
-       |                   |
-       v                   v
- MonotonicArena      FixedBlockPool   (pure policy layers over caller-supplied memory)
-       |                   |
-       v                   v
-  Short-lived          Long-lived
-    objects             objects
+```text
++-------------------------------------------------------------------------+
+|                        Linux HugeTLB Subsystem                          |
+|                    (mmap / munmap, MAP_HUGETLB)                         |
++------------------------------------+------------------------------------+
+                                     |
+                                     v
++-------------------------------------------------------------------------+
+|                             HugePageArena                               |
+|        (owns mapping lifecycle, page size, fallback & prefault)         |
++------------------------------------+------------------------------------+
+                                     |
+                     non-owning std::span<std::byte>
+                                     |
+                   +-----------------+-----------------+
+                   |                                   |
+                   v                                   v
++-----------------------------------+ +-----------------------------------+
+|           MonotonicArena          | |          FixedBlockPool           |
+|   (O(1) bump alloc, O(1) reset)   | |  (intrusive uint32_t free list)   |
++-----------------------------------+ +-----------------------------------+
 ```
 
 **Why this separation matters:**
@@ -89,36 +94,36 @@ Supported via composition rather than hard-coded choice:
 
 ```text
 hugepage-arena-allocator/
-├── include/
-│   └── hugepage_arena/
-│       ├── fixed_block_pool.hpp   # Header-only fixed-size intrusive pool
-│       ├── hugepage_arena.hpp     # Public interface for OS mapping owner (no <sys/mman.h>)
-│       ├── monotonic_arena.hpp    # Header-only bump allocator
-│       └── slice.hpp              # Overflow-safe align_padding() and slice_aligned()
-├── src/
-│   └── hugepage_arena.cpp         # Linux mmap/munmap, HugeTLB discovery, prefaulting
-├── tests/
-│   ├── test_fixed_block_pool.cpp
-│   ├── test_hugepage_arena.cpp
-│   ├── test_integration.cpp
-│   └── test_monotonic_arena.cpp
-├── benchmarks/
-│   ├── benchmark_allocations.cpp  # 1,000-op batch averages vs malloc / pmr
-│   └── benchmark_tlb.cpp          # Working-set sweep (4 KiB vs 2 MiB HugeTLB)
-├── docs/
-│   ├── README.md                  # Documentation index
-│   ├── architecture.md            # This document & decisions log
-│   ├── hardening.md               # Compiler flags, sanitizers, gdb/objdump
-│   ├── benchmarking.md            # Methodology, system specs, raw results
-│   ├── include/
-│   ├── src/
-│   └── tests/
-├── CMakeLists.txt
-├── LICENSE
-├── README.md
-├── .clang-format
-├── .clangd
-└── .gitignore
+|-- include/
+|   `-- hugepage_arena/
+|       |-- fixed_block_pool.hpp   # Header-only fixed-size intrusive pool
+|       |-- hugepage_arena.hpp     # Public interface for OS mapping owner (no <sys/mman.h>)
+|       |-- monotonic_arena.hpp    # Header-only bump allocator
+|       `-- slice.hpp              # Overflow-safe align_padding() and slice_aligned()
+|-- src/
+|   `-- hugepage_arena.cpp         # Linux mmap/munmap, HugeTLB discovery, prefaulting
+|-- tests/
+|   |-- test_fixed_block_pool.cpp
+|   |-- test_hugepage_arena.cpp
+|   |-- test_integration.cpp
+|   `-- test_monotonic_arena.cpp
+|-- benchmarks/
+|   |-- benchmark_allocations.cpp  # 1,000-op batch averages vs malloc / pmr
+|   `-- benchmark_tlb.cpp          # Working-set sweep (4 KiB vs 2 MiB HugeTLB)
+|-- docs/
+|   |-- README.md                  # Documentation index
+|   |-- architecture.md            # This document & decisions log
+|   |-- hardening.md               # Compiler flags, sanitizers, gdb/objdump
+|   |-- benchmarking.md            # Methodology, system specs, raw results
+|   |-- include/
+|   |-- src/
+|   `-- tests/
+|-- CMakeLists.txt
+|-- LICENSE
+|-- README.md
+|-- .clang-format
+|-- .clangd
+`-- .gitignore
 ```
 
 ---
@@ -129,7 +134,7 @@ hugepage-arena-allocator/
 - **Responsibility:** Own a single anonymous `mmap` region, expose base pointer, mapped size, actual backing page size, and HugeTLB status. Release via `munmap` on destruction.
 - **Ownership:** Move-only RAII type. Non-copyable.
 - **Key Configuration:**
-  - Requested size (reject unaligned vs. round up to page-size multiple — see Decision #2).
+  - Requested size (reject unaligned vs. round up to page-size multiple - see Decision #2).
   - Requested page size (default 2 MiB, validated against `/sys/kernel/mm/hugepages`).
   - **Fallback policy (explicit enum, never silent):**
     - `StrictHugeTLB`: fail if HugeTLB mapping cannot be obtained.
@@ -165,20 +170,20 @@ hugepage-arena-allocator/
 
 | # | Decision | Status | Chosen Option | Rationale |
 |---|---|---|---|---|
-| 1 | Error reporting in `HugePageArena` | **Locked** | **B** — Factory + explicit error value/status | Works with `-fno-exceptions`; treats missing huge pages as an expected operational error; exposes exact `errno`. |
-| 2 | Requested size rounding | **Locked** | **A** — Reject unaligned sizes | Strict, predictable huge-page budgets; prevents silently doubling 2 MiB / 1 GiB page usage. |
-| 3 | Prefaulting mechanism | **Locked** | **C** — Explicit manual prefault policy (`None` / touch / zero-fill) | Deterministic cold-path page-table installation; avoids relying on best-effort `MAP_POPULATE`; lets Phase 6 measure lazy vs prefaulted. |
-| 4 | Zero-sized allocation contract in `MonotonicArena` | **Locked** | **A** — Return `nullptr` | Simple, safe against accidental dereference; avoids duplicate non-null pointers. Callers must distinguish `size == 0` from OOM. |
-| 5 | Debug vs Release validation & double-free policy in `FixedBlockPool` | **Locked** | **A** — Debug checks, Release zero-overhead caller contract | Keeps hot path minimal with no extra bitmap cache-line miss in production; catches misuse in debug/CI builds. |
-| 6 | Free-list representation in `FixedBlockPool` | **Locked** | **B** — Intrusive `uint32_t` index | 4-byte minimum block size, trivial bounds check (`idx < block_count`), position-independent/relocatable (fits `itch-xsk` 32-bit slab indices & future shared-memory use). |
-| 7 | Free-list initialization | **Locked** | **B** — Lazy high-water mark (bump first, recycle via LIFO free list) | O(1) startup even for huge slabs (e.g., `itch-xsk`); sequential packing keeps active working set compact. Safe because prefaulting (#3C) eliminates mid-burst page faults. Re-evaluate the extra branch in Phase 6 if measured. |
-| 8 | Sub-region slicing / alignment ownership | **Locked** | **B** — Explicit aligned slicing helper (keeps `HugePageArena` pure) | Prevents overlap and accidental false sharing at slice boundaries; alignment configurable (64 B default, or 128 B for adjacent-cache-line prefetcher isolation in IPC workloads). |
+| 1 | Error reporting in `HugePageArena` | **Locked** | **B** - Factory + explicit error value/status | Works with `-fno-exceptions`; treats missing huge pages as an expected operational error; exposes exact `errno`. |
+| 2 | Requested size rounding | **Locked** | **A** - Reject unaligned sizes | Strict, predictable huge-page budgets; prevents silently doubling 2 MiB / 1 GiB page usage. |
+| 3 | Prefaulting mechanism | **Locked** | **C** - Explicit manual prefault policy (`None` / touch / zero-fill) | Deterministic cold-path page-table installation; avoids relying on best-effort `MAP_POPULATE`; lets Phase 6 measure lazy vs prefaulted. |
+| 4 | Zero-sized allocation contract in `MonotonicArena` | **Locked** | **A** - Return `nullptr` | Simple, safe against accidental dereference; avoids duplicate non-null pointers. Callers must distinguish `size == 0` from OOM. |
+| 5 | Debug vs Release validation & double-free policy in `FixedBlockPool` | **Locked** | **A** - Debug checks, Release zero-overhead caller contract | Keeps hot path minimal with no extra bitmap cache-line miss in production; catches misuse in debug/CI builds. |
+| 6 | Free-list representation in `FixedBlockPool` | **Locked** | **B** - Intrusive `uint32_t` index | 4-byte minimum block size, trivial bounds check (`idx < block_count`), position-independent/relocatable (fits `itch-xsk` 32-bit slab indices & future shared-memory use). |
+| 7 | Free-list initialization | **Locked** | **B** - Lazy high-water mark (bump first, recycle via LIFO free list) | O(1) startup even for huge slabs (e.g. `itch-xsk`); sequential packing keeps active working set compact. Safe because prefaulting (#3C) eliminates mid-burst page faults. Re-evaluate the extra branch in Phase 6 if measured. |
+| 8 | Sub-region slicing / alignment ownership | **Locked** | **B** - Explicit aligned slicing helper (keeps `HugePageArena` pure) | Prevents overlap and accidental false sharing at slice boundaries; alignment configurable (64 B default, or 128 B for adjacent-cache-line prefetcher isolation in IPC workloads). |
 
-**Language standard (Locked):** **C++20** — all three downstream projects target C++20, and `<bit>` (`std::has_single_bit`, `std::bit_ceil`) + `std::span<std::byte>` replace error-prone manual bit-twiddling and raw `(void*, size_t)` pairs cleanly.
+**Language standard (Locked):** **C++20** - all three downstream projects target C++20, and `<bit>` (`std::has_single_bit`, `std::bit_ceil`) + `std::span<std::byte>` replace error-prone manual bit-twiddling and raw `(void*, size_t)` pairs cleanly.
 
 - **Downstream reuse (`itch-xsk`, `shmbus-mc`, `ouch-risk-sim`):**
   - `itch-xsk`: 64-byte `OrderNode` slab with **32-bit slab indices** -> aligns directly with Decision #6B (`FixedBlockPool::allocate_index()`).
-  - `shmbus-mc`: cross-process `MAP_SHARED` (`shm_open`/`memfd_create` + `mlock`) + `alignas(128)` -> `HugePageArena` stays `MAP_PRIVATE | MAP_ANONYMOUS`; `shmbus-mc` supplies its own shared region into the decoupled allocators + `slice_aligned(..., CachePairSize)`.
+  - `shmbus-mc`: cross-process `MAP_SHARED` (`shm_open`/`memfd_create` + `mlock`) + `alignas(128)` -> `HugePageArena` stays `MAP_PRIVATE | MAP_ANONYMOUS`; `shmbus-mc` supplies its own shared region into the decoupled allocators + `slice_aligned(... CachePairSize)`.
   - `ouch-risk-sim`: zero-heap-allocation order slab pool -> aligns directly with `FixedBlockPool`.
 
 ---
@@ -187,13 +192,13 @@ hugepage-arena-allocator/
 
 | Phase | Objective | Summary |
 |---|---|---|
-| **0** | Design & Decisions | Locked Decisions #1–#8, C++20, and decoupled `std::span<std::byte>` architecture |
+| **0** | Design & Decisions | Locked Decisions #1-#8, C++20, and decoupled `std::span<std::byte>` architecture |
 | **1** | `HugePageArena` | Verified on `HugePages_Total=0` (`ENOMEM`, `512 -> 0` faults) and `vm.nr_hugepages=4` (`smaps` `2048 kB` + `ht`, `1 -> 0` faults) |
 | **2** | `MonotonicArena` + `slice.hpp` | 7/7 tests under `-Wsign-conversion`; `g++ -O2 -S` proves zero `call`/`syscall` (`reset()` = `movq $0, 16(%rdi); ret`) |
 | **3** | `FixedBlockPool` | Clean across Debug, Release (`-O3 -DNDEBUG`), and `-fno-exceptions`; 8/8 tests incl. `fork()` abort checks and exception rollback |
 | **4** | Integration | 4/4 tests on real 2048 KiB HugeTLB (shared sliced, separate arenas, 1,000-cycle sim, exhaustion/recovery) |
 | **5** | Hardening | Zero warnings (`-Wsign-conversion` everywhere), ASan+UBSan clean; documented ASan 1:8 shadow-memory faults (`none=65 touch=63 zero=0`) |
-| **6** | Benchmarking | `MonotonicArena` `1.58 c/op` (vs `45.07 c/op` prefaulted `malloc`), `FixedBlockPool` `6.61 c/op` ptr / `13.63 c/op` index (vs `22.67 c/op` `malloc`/`free`, `130.06 c/op` `pmr`), **2.14×** on 4 MiB `perf stat` (`2.60×` sweep), **6,201×** fewer dTLB misses at 32 MiB |
+| **6** | Benchmarking | `MonotonicArena` `1.58 c/op` (vs `45.07 c/op` prefaulted `malloc`), `FixedBlockPool` `6.61 c/op` ptr / `13.63 c/op` index (vs `22.67 c/op` `malloc`/`free`, `130.06 c/op` `pmr`), **2.14x** on 4 MiB `perf stat` (`2.60x` sweep), **6,201x** fewer dTLB misses at 32 MiB |
 
 ---
 

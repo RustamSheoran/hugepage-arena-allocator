@@ -8,7 +8,7 @@
 
 - Uses the same zero-dependency `CHECK` macro (works in Debug and Release) and `std::size_t` counters.
 - Compiled in `CMakeLists.txt` with **`-Wsign-conversion`** enabled alongside `-Wall -Wextra -Wpedantic -Wconversion -Wshadow`.
-- All tests run on stack-allocated `std::array<std::byte, ...>` buffers — proving `FixedBlockPool` is completely decoupled from `HugePageArena` and `mmap`, and ready for ASan/UBSan in Phase 5.
+- All tests run on stack-allocated `std::array<std::byte, ...>` buffers - proving `FixedBlockPool` is completely decoupled from `HugePageArena` and `mmap`, and ready for ASan/UBSan in Phase 5.
 
 ---
 
@@ -62,4 +62,4 @@ return WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT;
 Summary: 8 passed, 0 failed
 ```
 
-All 3 test suites (`hugepage_arena`, `monotonic_arena`, `fixed_block_pool` — **25 tests total**) pass under `ctest --test-dir build --output-on-failure`.
+All 3 test suites (`hugepage_arena`, `monotonic_arena`, `fixed_block_pool` - **25 tests total**) pass under `ctest --test-dir build --output-on-failure`.

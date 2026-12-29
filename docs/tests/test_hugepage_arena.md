@@ -20,7 +20,7 @@ enum class TestStatus { Pass, Fail, Skip };
 
 - **Why `CHECK` instead of `assert()`:** `assert()` is compiled out in Release builds (`-DNDEBUG`), turning tests into silent no-ops. `CHECK` always runs in both Debug and Release with zero external dependencies.
 - **Why `do { ... } while (false)`:** Classic C/C++ macro idiom so `CHECK(x);` behaves like a single statement inside `if`/`else` blocks without dangling-`else` bugs.
-- **Why `TestStatus::Skip`:** Distinguishes tests skipped due to host configuration (e.g., `HugePages_Total == 0`) from real passes — never silently report a skipped check as `[PASS]`.
+- **Why `TestStatus::Skip`:** Distinguishes tests skipped due to host configuration (e.g. `HugePages_Total == 0`) from real passes - never silently report a skipped check as `[PASS]`.
 - **Stringification (`#expr`):** Prints the exact failing expression along with `__FILE__` and `__LINE__`.
 
 ---
@@ -29,11 +29,11 @@ enum class TestStatus { Pass, Fail, Skip };
 
 ### `parse_vma_range`
 Parses the leading hex address range (`start-end ...`) of a VMA header line in `/proc/self/smaps`:
-- Uses `std::strtoull(..., 16)` (no exceptions).
+- Uses `std::strtoull(... 16)` (no exceptions).
 - Verifies `dash != line.c_str() && *dash == '-'` and `after_end != dash + 1 && *after_end == ' '` so non-header lines (`Size:`, `KernelPageSize:`, `VmFlags:`) cleanly return `false`.
 
 ### `line_has_token`
-Splits a line on whitespace via `std::istringstream` to match an **exact** flag token (e.g., `"ht"` in `VmFlags:`), avoiding false positives from substring matches like `"wht"`.
+Splits a line on whitespace via `std::istringstream` to match an **exact** flag token (e.g. `"ht"` in `VmFlags:`), avoiding false positives from substring matches like `"wht"`.
 
 ### `measure_touch_minor_faults`
 ```cpp
@@ -60,13 +60,13 @@ return after.ru_minflt - before.ru_minflt;
 | # | Test | What it verifies |
 |---|---|---|
 | 1 | `test_invalid_inputs` | Rejects `size == 0`, `page_size == 0`, non-power-of-two `3 MiB`, unaligned `2 MiB + 1`, `< 1024` (`512`), and unsupported `64 KiB` with exact `ArenaErrorCode`. |
-| 2 | `test_unsupported_size_fails_even_with_fallback` | Proves `FallbackToRegularPages` does **not** mask bogus config sizes like `64 KiB` — fallback is only for runtime exhaustion (`ENOMEM`). |
+| 2 | `test_unsupported_size_fails_even_with_fallback` | Proves `FallbackToRegularPages` does **not** mask bogus config sizes like `64 KiB` - fallback is only for runtime exhaustion (`ENOMEM`). |
 | 3 | `test_strict_hugetlb_fails_when_unavailable` | With `HugePages_Total == 0`, proves `StrictHugeTLB` fails cleanly with `MappingFailed` + `sys_errno == ENOMEM` (never silent fallback). Skips cleanly if huge pages are reserved. |
 | 4 | `test_explicit_fallback` | With `FallbackToRegularPages`, confirms success, `is_huge_page() == false`, `page_size() == sysconf(_SC_PAGESIZE)`, and read/write integrity across every page plus the final byte. |
 | 5 | `test_base_pointer_alignment` | Confirms `reinterpret_cast<std::uintptr_t>(data()) % page_size() == 0`. |
 | 6 | `test_move_construct_and_assign` | Verifies move construction transfers ownership and zeroes source (`nullptr`, `0`, `0`, `false`); verifies move assignment over a live arena replaces ownership and zeroes source without leaking. |
 | 7 | `test_self_move` | Aliases via `HugePageArena& alias = arena; arena = std::move(alias);` to exercise the runtime `this == &other` guard and prove data/metadata survive intact. |
-| 8 | `test_repeated_create_destroy` | Creates, writes front/back bytes, verifies, and destroys 1,000 × 2 MiB fallback arenas cleanly (checks repeated `mmap`/`munmap` stability). |
+| 8 | `test_repeated_create_destroy` | Creates, writes front/back bytes, verifies, and destroys 1,000 x 2 MiB fallback arenas cleanly (checks repeated `mmap`/`munmap` stability). |
 | 9 | `test_prefault_policies` | Measures `ru_minflt` on a 2 MiB / 4 KiB fallback arena (512 pages) across `None`, `TouchPages`, and `ZeroFill`; also confirms `ZeroFill` leaves untouched bytes zeroed. |
 | 10 | `test_real_hugetlb_smaps` | Skips cleanly on `ENOMEM`. When huge pages are reserved, parses `/proc/self/smaps` strictly within the VMA enclosing `arena.data()` and checks `KernelPageSize: 2048 kB` and `VmFlags` token `ht`. |
 
@@ -87,10 +87,10 @@ minor faults (2 MiB / 2048 KiB): none=1 touch=0 zero=0
 Summary: 9 passed, 1 skipped, 0 failed   # strict_hugetlb_fails_when_unavailable skipped
 ```
 
-- **Key proof:** Touching all 512 × 4 KiB offsets lazily caused **512 minor page faults** on ordinary 4 KiB pages vs. **1 minor page fault** on a 2 MiB HugeTLB page — and **0 faults** after `TouchPages` or `ZeroFill` prefaulting.
+- **Key proof:** Touching all 512 x 4 KiB offsets lazily caused **512 minor page faults** on ordinary 4 KiB pages vs. **1 minor page fault** on a 2 MiB HugeTLB page - and **0 faults** after `TouchPages` or `ZeroFill` prefaulting.
 - **`real_hugetlb_smaps` passed** against the real kernel `/proc/self/smaps` VMA entry (`KernelPageSize: 2048 kB` and `VmFlags: ht`).
-- **Why `test_explicit_fallback` and `test_prefault_policies` were updated after the first HugeTLB run:** When huge pages *are* available, `FallbackToRegularPages` succeeds with HugeTLB first (as designed!), so those tests check the actual returned `is_huge_page()` and `page_size()` rather than hardcoding 4 KiB.
-- **Why `test_repeated_create_destroy` took ~0.72 s on 4 KiB:** 1,000 iterations × 2 MiB prefaulted = ~2 GiB of anonymous 4 KiB page faults and kernel zeroing.
+- **Why `test_explicit_fallback` and `test_prefault_policies` were updated after the first HugeTLB run:** When huge pages *are* available, `FallbackToRegularPages` succeeds with HugeTLB first (as designed.), so those tests check the actual returned `is_huge_page()` and `page_size()` rather than hardcoding 4 KiB.
+- **Why `test_repeated_create_destroy` took ~0.72 s on 4 KiB:** 1,000 iterations x 2 MiB prefaulted = ~2 GiB of anonymous 4 KiB page faults and kernel zeroing.
 
 To re-run with real 2 MiB HugeTLB pages:
 ```bash
@@ -105,7 +105,7 @@ sudo sysctl vm.nr_hugepages=0
 
 - Originally `main()` printed `std::size(kTests) - failures - skipped` where `failures` and `skipped` were `int` and `std::size(kTests)` was `std::size_t`.
 - That caused an **implicit signed-to-unsigned conversion** (and GCC's `-Wconversion` does **not** include `-Wsign-conversion` for C++!).
-- Fixed by tracking `std::size_t passed`, `skipped`, and `failures` directly — zero mixed signed/unsigned arithmetic, zero subtraction wrap-around risk.
+- Fixed by tracking `std::size_t passed`, `skipped`, and `failures` directly - zero mixed signed/unsigned arithmetic, zero subtraction wrap-around risk.
 
 ---
 

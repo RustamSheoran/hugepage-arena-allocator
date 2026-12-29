@@ -19,7 +19,7 @@
 | 1 | `test_shared_sliced_arena` | Carves one 2 MiB `HugePageArena` via `slice_aligned` into 1 MiB (`CacheLineSize` = 64 B) for `MonotonicArena` and 1 MiB (`CachePairSize` = 128 B) for `FixedBlockPool`; proves regions are aligned and disjoint, and filling + resetting `MonotonicArena` never touches a live `OrderNode` in `FixedBlockPool`. |
 | 2 | `test_separate_arenas` | Allocates two independent 2 MiB `HugePageArena` instances (one per allocator); proves they are disjoint and destroying `scratch_backing` early leaves `pool_backing` and its live `OrderNode` completely intact. |
 | 3 | `test_market_data_cycle_simulation` | Runs 1,000 simulated feed cycles: allocates 32 `ScratchEvent`s per cycle in `MonotonicArena`, churns up to 128 persistent `OrderNode`s in `FixedBlockPool` tracked by `uint32_t` slab indices, resets `MonotonicArena` every cycle, verifies every resting order survives intact across 128 cycles, then cancels all remaining orders (`used() == 0`). |
-| 4 | `test_pressure_and_recovery` | Exhausts `MonotonicArena` completely (256 × 4 KiB) and exhausts `FixedBlockPool` completely (16,384 × 64 B `OrderNode`s), resets scratch and confirms every single live pool slot stayed uncorrupted, then frees all 16,384 pool slots and verifies full recovery (`used() == 0`, `available() == capacity()`). |
+| 4 | `test_pressure_and_recovery` | Exhausts `MonotonicArena` completely (256 x 4 KiB) and exhausts `FixedBlockPool` completely (16,384 x 64 B `OrderNode`s), resets scratch and confirms every single live pool slot stayed uncorrupted, then frees all 16,384 pool slots and verifies full recovery (`used() == 0`, `available() == capacity()`). |
 
 ---
 
@@ -35,5 +35,5 @@
 Summary: 4 passed, 0 failed
 ```
 
-- **Why `integration` took `1.26 sec` in Debug:** Freeing `16,384` slots one by one in `test_pressure_and_recovery` runs the Debug-only O(N) `is_in_free_list()` double-free walk `~134 million` times (`16,384 × 16,383 / 2`). In Release (`-DNDEBUG`), that check compiles out completely — validating **Decision #5A**.
+- **Why `integration` took `1.26 sec` in Debug:** Freeing `16,384` slots one by one in `test_pressure_and_recovery` runs the Debug-only O(N) `is_in_free_list()` double-free walk `~134 million` times (`16,384 x 16,383 / 2`). In Release (`-DNDEBUG`), that check compiles out completely - validating **Decision #5A**.
 - **All 4 test suites pass (`29` tests total).**

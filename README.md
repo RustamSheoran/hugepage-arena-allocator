@@ -9,17 +9,26 @@ Built for low-latency systems where predictable memory behavior, explicit OS bac
 ## Architecture
 
 ```text
-Linux HugeTLB subsystem
-          |
-          v
-    HugePageArena                (owns mmap/munmap lifecycle, page size, fallback & prefault)
-          |
-          |  non-owning std::span<std::byte>
-          |
-   +------+------+
-   |             |
-   v             v
-MonotonicArena  FixedBlockPool   (policy layers over caller-supplied memory)
++-------------------------------------------------------------------------+
+|                        Linux HugeTLB Subsystem                          |
+|                    (mmap / munmap, MAP_HUGETLB)                         |
++------------------------------------+------------------------------------+
+                                     |
+                                     v
++-------------------------------------------------------------------------+
+|                             HugePageArena                               |
+|        (owns mapping lifecycle, page size, fallback & prefault)         |
++------------------------------------+------------------------------------+
+                                     |
+                     non-owning std::span<std::byte>
+                                     |
+                   +-----------------+-----------------+
+                   |                                   |
+                   v                                   v
++-----------------------------------+ +-----------------------------------+
+|           MonotonicArena          | |          FixedBlockPool           |
+|   (O(1) bump alloc, O(1) reset)   | |  (intrusive uint32_t free list)   |
++-----------------------------------+ +-----------------------------------+
 ```
 
 `MonotonicArena` and `FixedBlockPool` do **not** depend on `HugePageArena`. They accept any caller-owned `std::span<std::byte>`, which allows:
@@ -124,10 +133,10 @@ Measured on `Intel(R) Core(TM) i5-4430` (Haswell, no HT, 6 MiB L3), pinned to co
 | Workload | Result | Takeaway |
 |---|---|---|
 | `MonotonicArena::allocate` (64 B, 100k live) | **1.58 c/op** p50 (0.53 ns) | vs. `pmr::monotonic_buffer` (`8.45 c/op`), prefaulted `malloc(64)` (`45.07 c/op`) |
-| `FixedBlockPool` free+alloc (64 B, 1,024 live) | **6.61 c/op** ptr · 13.63 c/op index | vs. `malloc`/`free` (`22.67 c/op`), `pmr::unsynchronized_pool` (`130.06 c/op`) |
-| 64 KiB pointer-chase (5M-hop sweep) | `4.28` vs `4.36 ns/hop` (**0.98×**) | Fits in L1 dTLB — HugeTLB gives no win |
-| **4 MiB pointer-chase (`perf stat`, 10M hops)** | `45.70` vs **`21.39 ns/hop`** (**2.14×**) | Same run: **42.8×** fewer dTLB misses (`66,322 → 1,551`), **3.38×** fewer LLC misses (`4.12M → 1.22M`) *(5M-hop sweep: 2.60×)* |
-| **32 MiB pointer-chase (`perf stat`, 10M hops)** | `93.70` vs **`85.24 ns/hop`** (**-8.46 ns/hop**) | Same run: `8,793,669` → **`1,418`** dTLB misses (**6,201×**, `64.7% → 0.01%`); LLC identical (`10.04M` vs `10.05M`) |
+| `FixedBlockPool` free+alloc (64 B, 1,024 live) | **6.61 c/op** ptr, 13.63 c/op index | vs. `malloc`/`free` (`22.67 c/op`), `pmr::unsynchronized_pool` (`130.06 c/op`) |
+| 64 KiB pointer-chase (5M-hop sweep) | `4.28` vs `4.36 ns/hop` (**0.98x**) | Fits in L1 dTLB - HugeTLB gives no win |
+| **4 MiB pointer-chase (`perf stat`, 10M hops)** | `45.70` vs **`21.39 ns/hop`** (**2.14x**) | Same run: **42.8x** fewer dTLB misses (`66,322 -> 1,551`), **3.38x** fewer LLC misses (`4.12M -> 1.22M`) *(5M-hop sweep: 2.60x)* |
+| **32 MiB pointer-chase (`perf stat`, 10M hops)** | `93.70` vs **`85.24 ns/hop`** (**-8.46 ns/hop**) | Same run: `8,793,669` -> **`1,418`** dTLB misses (**6,201x**, `64.7% -> 0.01%`); LLC identical (`10.04M` vs `10.05M`) |
 
 ---
 
@@ -135,53 +144,53 @@ Measured on `Intel(R) Core(TM) i5-4430` (Haswell, no HT, 6 MiB L3), pinned to co
 
 ```text
 hugepage-arena-allocator/
-├── include/
-│   └── hugepage_arena/
-│       ├── fixed_block_pool.hpp
-│       ├── hugepage_arena.hpp
-│       ├── monotonic_arena.hpp
-│       └── slice.hpp
-├── src/
-│   └── hugepage_arena.cpp
-├── tests/
-│   ├── test_fixed_block_pool.cpp
-│   ├── test_hugepage_arena.cpp
-│   ├── test_integration.cpp
-│   └── test_monotonic_arena.cpp
-├── benchmarks/
-│   ├── benchmark_allocations.cpp
-│   └── benchmark_tlb.cpp
-├── docs/
-│   ├── README.md
-│   ├── architecture.md
-│   ├── benchmarking.md
-│   ├── hardening.md
-│   ├── include/
-│   │   ├── fixed_block_pool.md
-│   │   ├── hugepage_arena.md
-│   │   ├── monotonic_arena.md
-│   │   └── slice.md
-│   ├── src/
-│   │   └── hugepage_arena.md
-│   └── tests/
-│       ├── test_fixed_block_pool.md
-│       ├── test_hugepage_arena.md
-│       ├── test_integration.md
-│       └── test_monotonic_arena.md
-├── CMakeLists.txt
-├── LICENSE
-├── .clang-format
-└── .clangd
+|-- include/
+|   `-- hugepage_arena/
+|       |-- fixed_block_pool.hpp
+|       |-- hugepage_arena.hpp
+|       |-- monotonic_arena.hpp
+|       `-- slice.hpp
+|-- src/
+|   `-- hugepage_arena.cpp
+|-- tests/
+|   |-- test_fixed_block_pool.cpp
+|   |-- test_hugepage_arena.cpp
+|   |-- test_integration.cpp
+|   `-- test_monotonic_arena.cpp
+|-- benchmarks/
+|   |-- benchmark_allocations.cpp
+|   `-- benchmark_tlb.cpp
+|-- docs/
+|   |-- README.md
+|   |-- architecture.md
+|   |-- benchmarking.md
+|   |-- hardening.md
+|   |-- include/
+|   |   |-- fixed_block_pool.md
+|   |   |-- hugepage_arena.md
+|   |   |-- monotonic_arena.md
+|   |   `-- slice.md
+|   |-- src/
+|   |   `-- hugepage_arena.md
+|   `-- tests/
+|       |-- test_fixed_block_pool.md
+|       |-- test_hugepage_arena.md
+|       |-- test_integration.md
+|       `-- test_monotonic_arena.md
+|-- CMakeLists.txt
+|-- LICENSE
+|-- .clang-format
+`-- .clangd
 ```
 
 ---
 
 ## Documentation
 
-- [docs/README.md](docs/README.md) — full documentation index and line-by-line code walkthroughs
-- [docs/architecture.md](docs/architecture.md) — architecture, decisions log, risks, and primary references
-- [docs/hardening.md](docs/hardening.md) — compiler flags, Debug/Release/ASan+UBSan results, `gdb`/`objdump` commands
-- [docs/benchmarking.md](docs/benchmarking.md) — methodology, full benchmark tables, and `perf stat` counters
+- [docs/README.md](docs/README.md) - full documentation index and line-by-line code walkthroughs
+- [docs/architecture.md](docs/architecture.md) - architecture, decisions log, risks, and primary references
+- [docs/hardening.md](docs/hardening.md) - compiler flags, Debug/Release/ASan+UBSan results, `gdb`/`objdump` commands
+- [docs/benchmarking.md](docs/benchmarking.md) - methodology, full benchmark tables, and `perf stat` counters
 
 ## Primary References
 
@@ -191,4 +200,4 @@ hugepage-arena-allocator/
 
 ## License
 
-MIT License — see [LICENSE](LICENSE).
+MIT License - see [LICENSE](LICENSE).
